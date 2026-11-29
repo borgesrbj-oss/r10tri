@@ -367,7 +367,7 @@ export function buildTxt(workout: any): string {
   const modLabels: Record<string, string> = { natacao: 'Natação', ciclismo: 'Ciclismo', corrida: 'Corrida', forca: 'Força' };
   const mod = structure && isBrickTransition(workout, structure) ? 'Transição' : modLabels[workout?.modality] ?? workout?.modality ?? 'Treino';
   return `=== ${mod}: ${workout?.title ?? 'Treino'} ===
-Data: ${workout?.date ? new Date(workout.date).toLocaleDateString('pt-BR') : ''}
+Data: ${workout?.date ? new Date(workout.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : ''}
 Duração: ${structure ? `${structure.durationSeconds} s (${structure.durationSeconds / 60} min)` : `${workout?.duration ?? 0} min`}
 Zona-alvo: ${workout?.targetZone ?? 'N/A'}
 Semana: ${workout?.weekNumber ?? ''}

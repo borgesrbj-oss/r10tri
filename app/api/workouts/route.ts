@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { BRICK_ADJUSTMENT_MESSAGE } from '@/lib/workout-adjustment';
+import { calendarEditDeniedMessage, mayGeneratePlan } from '@/lib/coach-access';
+import { readAsAthleteOrCoach } from '@/lib/tenant-db';
 
 export async function GET(req: NextRequest) {
   const session = await auth();
@@ -15,11 +17,11 @@ export async function GET(req: NextRequest) {
   if (startDate && endDate) {
     where.date = { gte: new Date(startDate), lte: new Date(endDate) };
   }
-  const workouts = await prisma.workout.findMany({
+  const workouts = await readAsAthleteOrCoach(session.user, tx => tx.workout.findMany({
     where,
     orderBy: [{date:'asc'},{partOrder:'asc'}],
     include: { log: true },
-  });
+  }));
   return NextResponse.json(workouts);
 }
 
@@ -46,6 +48,8 @@ export async function POST(req: NextRequest) {
       );
     if (workout.brickGroupId)
       return Response.json({ error: BRICK_ADJUSTMENT_MESSAGE }, { status: 409 });
+    if (!(await mayGeneratePlan(session.user)))
+      return Response.json({ error: calendarEditDeniedMessage }, { status: 403 });
     const w = await prisma.workout.update({
       where: { id: workout.id, userId: workout.userId },
       data: {
@@ -70,6 +74,8 @@ export async function POST(req: NextRequest) {
         { status: 404 },
       );
   }
+  if (!(await mayGeneratePlan(session.user)))
+    return Response.json({ error: calendarEditDeniedMessage }, { status: 403 });
   const w = await prisma.workout.create({
     data: {
       userId: session.user.id,

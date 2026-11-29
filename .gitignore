@@ -23,6 +23,10 @@ AGENTS.md
 *.key
 *.p12
 *.pfx
+*.pgdump
+*.pgdump.age
+*.pgdump.age.partial
+*.agekey
 .aws/
 next.config.user.json
 

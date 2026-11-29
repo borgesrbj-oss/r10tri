@@ -1,6 +1,7 @@
 /** Permissões são atribuídas por administração do banco, nunca por e-mail autodeclarado. */
-export function trustedRole(role: string | null | undefined): 'coach' | 'atleta' {
-  return role === 'coach' ? 'coach' : 'atleta';
+export function trustedRole(role: string | null | undefined): 'coach' | 'atleta' | 'admin' {
+  if (role === 'coach' || role === 'admin') return role;
+  return 'atleta';
 }
 
 export function configuredAppOrigin(env: Readonly<Record<string, string | undefined>> = process.env): string {

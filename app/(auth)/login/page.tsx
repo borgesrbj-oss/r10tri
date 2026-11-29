@@ -21,7 +21,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [mode, setMode] = useState<'atleta' | 'coach'>('atleta');
+  const [mode, setMode] = useState<'atleta' | 'coach' | 'admin'>('atleta');
+  const [changePassword, setChangePassword] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const router = useRouter();
   const isCoach = mode === 'coach';
@@ -38,11 +39,21 @@ export default function LoginPage() {
         email: identifier,
         password: secret,
         expectedRole: mode,
+        ...(changePassword ? { newPassword: String(form.get('newPassword') ?? '') } : {}),
         redirect: false,
       });
-      if (res?.code === 'area_incorreta') {
+      if (res?.code === 'troca_obrigatoria') {
+        setChangePassword(true);
+        setError('Defina uma nova senha antes de concluir o primeiro acesso.');
+      } else if (res?.code === 'nova_senha_invalida') {
+        setError('Use uma senha diferente da inicial, com pelo menos 12 caracteres e até 72 bytes.');
+      } else if (res?.code === 'conta_bloqueada') {
+        setError('Conta bloqueada. Procure a administração do Gotri.');
+      } else if (res?.code === 'limite_tentativas') {
+        setError('Muitas tentativas de login. Aguarde até 15 minutos para tentar novamente.');
+      } else if (res?.code === 'area_incorreta') {
         setError(
-          'Esta conta não pertence à área selecionada. Escolha Coach ou Atleta conforme o seu cadastro.',
+          'Esta conta não pertence à área selecionada. Escolha a opção correspondente ao seu cadastro.',
         );
       } else if (res?.error === 'CredentialsSignin') {
         setError(
@@ -110,31 +121,23 @@ export default function LoginPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 gap-1 p-1 mb-4 rounded-lg bg-muted">
+          <div className="grid grid-cols-3 gap-1 p-1 mb-4 rounded-lg bg-muted">
+            {(['atleta', 'coach', 'admin'] as const).map((role) => (
             <button
+              key={role}
               type="button"
               disabled={loading}
-              aria-pressed={!isCoach}
+              aria-pressed={mode === role}
               onClick={() => {
-                setMode('atleta');
+                setMode(role);
                 setError('');
+                setChangePassword(false);
               }}
-              className={`text-sm font-medium py-2 rounded-md transition-colors ${!isCoach ? 'bg-background shadow text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+              className={`text-sm font-medium py-2 rounded-md transition-colors ${mode === role ? 'bg-background shadow text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
             >
-              Atleta
+              {role === 'admin' ? 'Admin' : role === 'coach' ? 'Coach' : 'Atleta'}
             </button>
-            <button
-              type="button"
-              disabled={loading}
-              aria-pressed={isCoach}
-              onClick={() => {
-                setMode('coach');
-                setError('');
-              }}
-              className={`text-sm font-medium py-2 rounded-md transition-colors ${isCoach ? 'bg-background shadow text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-            >
-              Coach
-            </button>
+            ))}
           </div>
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
@@ -205,6 +208,12 @@ export default function LoginPage() {
                 </button>
               </div>
             </div>
+            {changePassword && (
+              <div className="space-y-2">
+                <Label htmlFor="new-password">Nova senha</Label>
+                <Input id="new-password" name="newPassword" type="password" autoComplete="new-password" minLength={12} className="text-base" required />
+              </div>
+            )}
             <Button type="submit" className="w-full" loading={loading}>
               Entrar
             </Button>
@@ -217,7 +226,7 @@ export default function LoginPage() {
               </Link>
             </p>
           </form>
-          {!isCoach && (
+          {mode === 'atleta' && (
             <p className="text-center text-sm text-muted-foreground mt-4">
               Primeiro acesso (atleta convidado)?{' '}
               <Link

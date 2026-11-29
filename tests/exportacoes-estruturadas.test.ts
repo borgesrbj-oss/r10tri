@@ -12,6 +12,7 @@ import { buildBrickTransition } from '../lib/brick-transition';
 import * as builders from '../lib/export-builders';
 import * as planEngine from '../lib/plan-engine';
 import * as zones from '../lib/training-zones';
+import { buildTrainingPdf } from '../lib/training-pdf';
 import {
   buildWorkoutStructure,
   distributionForSteps,
@@ -505,6 +506,12 @@ function endpoint(
     },
     '@/lib/export-builders': builders,
     '@/lib/training-zones': zones,
+    '@/lib/training-pdf': { buildTrainingPdf },
+    '@/lib/tenant-db': {
+      exportThresholds: {},
+      readAsAthleteOrCoach: (_actor: unknown, read: (tx: unknown) => unknown) =>
+        read((dependencies['@/lib/db'] as { prisma: unknown }).prisma),
+    },
   };
   vm.runInNewContext(
     source,
@@ -650,6 +657,11 @@ test('ZIP de Garmin preserva arquivos e ordem de bike, T2 em TXT e corrida', asy
     '@/lib/export-builders': builders,
     '@/lib/plan-engine': planEngine,
     '@/lib/training-zones': zones,
+    '@/lib/tenant-db': {
+      exportThresholds: {},
+      readAsAthleteOrCoach: (_actor: unknown, read: (tx: unknown) => unknown) =>
+        read((dependencies['@/lib/db'] as { prisma: unknown }).prisma),
+    },
     jszip: JSZip,
   };
   vm.runInNewContext(source, { module: sandbox, exports: sandbox.exports, require: (name: string) => dependencies[name] });

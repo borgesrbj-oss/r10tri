@@ -1,10 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@/lib/db';
-import {
-  authenticateCredentials,
-  LoginAreaMismatchError,
-} from '@/lib/auth-credentials';
+import { LoginAreaMismatchError } from '@/lib/auth-credentials';
+import { accountLogin, AccountLoginError } from '@/lib/account-login';
 
 export async function POST(req: NextRequest) {
   let body;
@@ -27,23 +24,7 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    const user = await authenticateCredentials(body, (lookup) =>
-      prisma.user.findMany({
-        where:
-          lookup.kind === 'email'
-            ? { email: { equals: lookup.value, mode: 'insensitive' } }
-            : { username: { equals: lookup.value, mode: 'insensitive' } },
-        take: 2,
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          password: true,
-          role: true,
-          authVersion: true,
-        },
-      }),
-    );
+    const user = await accountLogin(body);
     if (!user) {
       return NextResponse.json(
         {
@@ -55,6 +36,11 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ id: user.id, email: user.email });
   } catch (error) {
+    if (error instanceof AccountLoginError)
+      return NextResponse.json({
+        error: error.code === 'limite_tentativas' ? 'Muitas tentativas. Aguarde alguns minutos.' : 'Acesse o site para verificar o estado da conta.',
+        code: error.code,
+      }, { status: error.code === 'limite_tentativas' ? 429 : 403 });
     if (error instanceof LoginAreaMismatchError)
       return NextResponse.json(
         { error: error.message, code: 'area_incorreta' },

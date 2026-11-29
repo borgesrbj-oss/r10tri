@@ -33,7 +33,20 @@ export async function POST(req: NextRequest) {
       });
       if (!invitation || invitation.expires <= new Date()) throw new InvalidInvitation();
       const user = await transaction.user.findUnique({ where: { email: email.trim().toLowerCase() } });
-      if (!user || user.password) throw new InvalidInvitation();
+      if (!user || user.password || user.role !== 'atleta') throw new InvalidInvitation();
+      const enrollment = await transaction.coachAthlete.findFirst({
+        where: { athleteId: user.id, invitationExpiresAt: invitation.expires, status: { in: ['invited', 'ended'] } },
+      });
+      if (enrollment) {
+        const activated = await transaction.coachAthlete.updateMany({
+          where: { id: enrollment.id, status: 'invited', coach: { role: 'coach', blockedAt: null, archivedAt: null } },
+          data: { status: 'active', respondedAt: new Date(), revision: { increment: 1 } },
+        });
+        if (activated.count !== 1) throw new InvalidInvitation();
+        await transaction.coachAudit.create({ data: {
+          linkId: enrollment.id, actorId: user.id, action: 'convite_aceito', details: {},
+        } });
+      }
       const consumed = await transaction.verificationToken.deleteMany({
         where: { identifier, token: tokenHash, expires: { gt: new Date() } },
       });

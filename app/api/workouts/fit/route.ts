@@ -4,7 +4,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { buildFit, slugify } from '@/lib/export-builders';
-import { paceToSec } from '@/lib/plan-engine';
+import { parsePaceSeconds, runThreshold } from '@/lib/training-zones';
+import { exportThresholds, readAsAthleteOrCoach } from '@/lib/tenant-db';
 
 export async function GET(req: NextRequest) {
   const session = await auth();
@@ -15,14 +16,14 @@ export async function GET(req: NextRequest) {
   if (!id)
     return NextResponse.json({ error: 'id obrigatório' }, { status: 400 });
 
-  const workout = await prisma.workout.findUnique({ where: { id } });
-  if (!workout)
+  const owner = await prisma.workout.findUnique({ where: { id }, select: { userId: true } });
+  if (!owner)
     return NextResponse.json(
       { error: 'Treino não encontrado' },
       { status: 404 },
     );
 
-  if (!(await canAccessAthlete(session.user, workout.userId))) {
+  if (!(await canAccessAthlete(session.user, owner.userId))) {
     return NextResponse.json({ error: 'Sem permissão' }, { status: 403 });
   }
 
@@ -32,10 +33,15 @@ export async function GET(req: NextRequest) {
       ? 'km'
       : 'zona';
   // Pace de limiar do atleta (para converter tempo->distância na corrida).
-  const profile = await prisma.athleteProfile.findUnique({
-    where: { userId: workout.userId },
+  const { workout, profile } = await readAsAthleteOrCoach(session.user, async (tx) => {
+    const workout = await tx.workout.findUnique({ where: { id } });
+    const profile = workout ? await tx.athleteProfile.findUnique({
+      where: { userId: workout.userId }, select: exportThresholds,
+    }) : null;
+    return { workout, profile };
   });
-  const thresholdPaceSec = paceToSec(profile?.testRunPace || profile?.runPace);
+  if (!workout) return NextResponse.json({ error: 'Treino não encontrado' }, { status: 404 });
+  const thresholdPaceSec = runThreshold(profile) ?? parsePaceSeconds(profile?.runPace);
 
   const buffer = buildFit(workout, { mode, thresholdPaceSec });
   const ds = workout.date

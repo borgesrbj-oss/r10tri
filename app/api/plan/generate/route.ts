@@ -1,6 +1,6 @@
 import {preparationIssues, thresholdMinutes, type ThresholdMinutes} from '@/lib/training-audit';
 import { assessmentIssue } from '@/lib/assessment-review';
-import { canAccessAthlete } from '@/lib/coach-access';
+import { canAccessAthlete, coachPlanConflictMessage, generationDeniedMessage, hasFutureCoachWorkouts, lockAthleteCalendar, mayGeneratePlan } from '@/lib/coach-access';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
@@ -11,6 +11,7 @@ import { calendarDay, generateStructuredPlan } from '@/lib/training-structure';
 import { assessmentReadiness } from '@/lib/assessment-validation';
 import { trainingFeedback } from '@/lib/training-feedback';
 import { TRAINING_GOALS } from '@/lib/training-goals';
+import { assumePlanWriter } from '@/lib/tenant-db';
 
 export const dynamic = 'force-dynamic';
 const options = { headers: { 'Cache-Control': 'no-store' } };
@@ -48,22 +49,11 @@ export async function POST(req: NextRequest) {
       { status: 409 },
     );
   }
-  if (
-    await prisma.workout.count({
-      where: {
-        userId,
-        coachManaged: true,
-        completed: false,
-        date: { gte: new Date(new Date().toISOString().slice(0, 10)) },
-        OR: [{ planId: null }, { plan: { status: 'active' } }],
-      },
-    })
-  )
+  if (!(await mayGeneratePlan(session.user)))
+    return NextResponse.json({ error: generationDeniedMessage }, { status: 403, ...options });
+  if (await hasFutureCoachWorkouts(userId))
     return Response.json(
-      {
-        error:
-          'Existem sessões publicadas pelo coach. Solicite uma proposta revisada na Área do Coach; o plano atual foi preservado.',
-      },
+      { error: coachPlanConflictMessage },
       { status: 409 },
     );
   const profile = await prisma.athleteProfile.findUnique({ where: { userId } });
@@ -243,8 +233,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'A triagem ou o calendário mudou. Gere outra prévia para confirmar a versão atual.' }, { status: 409, ...options });
     }
   }
-  const plan = await prisma.$transaction(
+  const result = await prisma.$transaction(
     async (tx) => {
+      await lockAthleteCalendar(tx, userId);
+      if (!(await mayGeneratePlan(session.user, tx, true))) return { status: 403 as const, error: generationDeniedMessage };
+      if (await hasFutureCoachWorkouts(userId, tx)) return { status: 409 as const, error: coachPlanConflictMessage };
+      const nowProfile = await tx.athleteProfile.findUnique({ where: { userId }, select: { updatedAt: true } });
+      if (nowProfile?.updatedAt?.getTime() !== profile?.updatedAt?.getTime())
+        return { status: 409 as const, error: 'A triagem mudou durante a geração. Gere outra prévia para revisar.' };
+      await assumePlanWriter(tx, session.user);
       // Só arquiva o plano anterior após validar o novo; todas as gravações são atômicas.
       await tx.trainingPlan.updateMany({
         where: { userId, status: 'active' },
@@ -286,6 +283,7 @@ export async function POST(req: NextRequest) {
       });
       await tx.athleteProfile.update({
         where: { userId },
+        select: { userId: true },
         data: {
           modality,
           trainingGoal: generated.summary.goal,
@@ -294,13 +292,18 @@ export async function POST(req: NextRequest) {
             : {}),
         },
       });
-      return created;
+      return { status: 200 as const, plan: created };
     },
     { timeout: 20000 },
-  );
+  ).catch((error: unknown) => {
+    if (typeof error === 'object' && error && 'code' in error && error.code === 'P2034')
+      return { status: 409 as const, error: 'O calendário mudou durante a geração. Gere outra prévia para revisar.' };
+    throw error;
+  });
+  if (result.status !== 200) return NextResponse.json({ error: result.error }, { status: result.status, ...options });
   return NextResponse.json(
     {
-      planId: plan.id,
+      planId: result.plan.id,
       workoutsCount: workouts.length,
       generatedBy: 'app-estruturado',
       warnings: generated.warnings,

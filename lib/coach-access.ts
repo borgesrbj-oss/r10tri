@@ -33,6 +33,49 @@ export async function canAccessAthlete(actor: Actor, athleteId: string) {
     }),
   );
 }
+export const generationDeniedMessage = 'Seu coach precisa liberar a geração de planos para você.';
+export const calendarEditDeniedMessage = 'Seu coach precisa liberar a edição dos seus treinos planejados.';
+export const coachPlanConflictMessage = 'Existem sessões publicadas pelo coach. Solicite uma proposta revisada na Área do Coach; o plano atual foi preservado.';
+
+export async function hasFutureCoachWorkouts(userId: string, db: Prisma.TransactionClient = prisma) {
+  return Boolean(await db.workout.findFirst({
+    where: {
+      userId,
+      coachManaged: true,
+      completed: false,
+      date: { gte: new Date(new Date().toISOString().slice(0, 10)) },
+      OR: [{ planId: null }, { plan: { status: 'active' } }],
+    },
+    select: { id: true },
+  }));
+}
+
+export async function lockAthleteCalendar(db: Prisma.TransactionClient, athleteId: string) {
+  await db.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${athleteId} FOR NO KEY UPDATE`;
+}
+
+export async function mayGeneratePlan(actor: Actor, db: Prisma.TransactionClient = prisma, lock = false) {
+  if (actor.role === 'coach') return true;
+  if (actor.role !== 'atleta') return false;
+  if (lock) {
+    const allowed = await db.$queryRaw<{ id: string }[]>`
+      SELECT link."id" FROM "CoachAthlete" link
+      JOIN "User" coach ON coach."id" = link."coachId"
+      WHERE link."athleteId" = ${actor.id} AND link."status" = 'active' AND link."mayGeneratePlan"
+        AND coach."role" = 'coach' AND coach."blockedAt" IS NULL AND coach."archivedAt" IS NULL
+      ORDER BY link."id" LIMIT 1 FOR SHARE OF link, coach
+    `;
+    return allowed.length > 0;
+  }
+  return Boolean(await db.coachAthlete.findFirst({
+    where: {
+      athleteId: actor.id, status: 'active', mayGeneratePlan: true,
+      coach: { role: 'coach', blockedAt: null, archivedAt: null },
+    },
+    select: { id: true },
+  }));
+}
+
 export async function activeLink(
   tx: Prisma.TransactionClient,
   actor: Actor,
@@ -42,7 +85,7 @@ export async function activeLink(
   if (actor.role !== 'coach' || actor.id === athleteId)
     throw new CoachError('Área exclusiva do coach autorizado.');
   const link = await tx.coachAthlete.findUnique({
-    where: { coachId_athleteId: { coachId: actor.id, athleteId } },
+    where: { coachId_athleteId: { coachId: actor.id, athleteId }, coach: { role: 'coach', blockedAt: null, archivedAt: null } },
   });
   if (!link || link.status !== 'active')
     throw new CoachError('Vínculo ativo não encontrado.', 404);

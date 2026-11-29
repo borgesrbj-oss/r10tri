@@ -8,6 +8,7 @@ export function CoachHub({ links }: { links: any[] }) {
     [query, setQuery] = useState(''),
     [message, setMessage] = useState(''),
     [url, setUrl] = useState(''),
+    [whatsappUrl, setWhatsappUrl] = useState(''),
     [busy, setBusy] = useState(false);
   async function invite(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -15,6 +16,7 @@ export function CoachHub({ links }: { links: any[] }) {
     const data = Object.fromEntries(new FormData(form));
     setBusy(true);
     setUrl('');
+    setWhatsappUrl('');
     try {
       const r = await fetch('/api/coach/invite', {
         method: 'POST',
@@ -25,6 +27,7 @@ export function CoachHub({ links }: { links: any[] }) {
       if (!r.ok) throw Error(d.error);
       setMessage(d.message);
       setUrl(d.invitationUrl || '');
+      setWhatsappUrl(d.whatsappUrl || '');
       form.reset();
       router.refresh();
     } catch (e) {
@@ -48,6 +51,22 @@ export function CoachHub({ links }: { links: any[] }) {
     const d = await r.json();
     setMessage(r.ok ? 'Vínculo encerrado; histórico preservado.' : d.error);
     router.refresh();
+  }
+  async function confirmShared(id: string) {
+    setBusy(true);
+    try {
+      const response = await fetch('/api/coach/invite-shared', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setMessage('Envio do convite registrado.');
+      router.refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Não foi possível registrar o envio.');
+    } finally {
+      setBusy(false);
+    }
   }
   const shown = links.filter((l) =>
     (l.athlete.name + ' ' + l.athlete.email)
@@ -121,6 +140,7 @@ export function CoachHub({ links }: { links: any[] }) {
             />
           </label>
         )}
+        {whatsappUrl && <a className="inline-flex rounded-lg border px-3 py-2 text-primary" href={whatsappUrl} target="_blank" rel="noopener noreferrer">Abrir convite no WhatsApp</a>}
       </section>
       {message && (
         <p role="status" className="rounded border p-3">
@@ -151,13 +171,18 @@ export function CoachHub({ links }: { links: any[] }) {
                   {l.athlete.email}
                 </p>
               </div>
-              {l.status === 'pending' ? (
-                <p className="text-amber-300">
-                  Convite pendente de aceite. Dados esportivos ainda
-                  indisponíveis.
-                </p>
+              {l.status !== 'active' ? (
+                <div className="space-y-2">
+                  <p className="text-amber-300">
+                    {l.invitationStatus === 'Expirado' ? 'Convite expirado. Use o formulário para renovar.' :
+                      l.invitationStatus === 'Enviado' ? 'Convite enviado · aguardando aceite.' : 'Link pronto para enviar.'}
+                  </p>
+                  {l.status === 'invited' && l.invitationStatus === 'Link pronto' &&
+                    <button type="button" disabled={busy} onClick={() => confirmShared(l.id)} className="rounded-lg border px-3 py-2">Marcar como enviado</button>}
+                </div>
               ) : (
                 <>
+                  <p className="text-sm text-muted-foreground">Convite aceito</p>
                   <p>
                     Próxima prova:{' '}
                     {l.athlete.targetRaces?.[0]?.name || 'Não informada'}

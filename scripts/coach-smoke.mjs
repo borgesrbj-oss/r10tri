@@ -575,15 +575,17 @@ try {
   await step(
     'nova-geração-preserva-prescrição-do-coach-e-histórico',
     async () => {
+      const path = '/api/plan/generate';
+      const options = { method: 'POST', body: { startDate: future, weeks: 1 } };
+      assert.equal((await aa.request(path, options)).status, 403);
+      denied(await post(cb, 'permission', { athleteId: identities.atletaA.id, enabled: true }));
+      assert.equal((await post(ca, 'permission', { athleteId: identities.atletaA.id, enabled: true })).status, 200);
       assert.equal(
-        (
-          await aa.request('/api/plan/generate', {
-            method: 'POST',
-            body: { startDate: future, weeks: 1 },
-          })
-        ).status,
+        (await aa.request(path, options)).status,
         409,
       );
+      assert.equal((await post(ca, 'permission', { athleteId: identities.atletaA.id, enabled: false })).status, 200);
+      assert.equal((await aa.request(path, options)).status, 403);
       const r = await post(ca, 'generate', {
         athleteId: identities.atletaA.id,
         startDate: future,
@@ -698,10 +700,15 @@ try {
     const body = {
       email: `coach-test-${nonce}-novo@example.invalid`,
       name: 'Novo aluno fictício',
+      whatsapp: '11999999999',
     };
     const r = await post(ca, 'invite', body);
     assert.equal(r.status, 200);
     assert.ok(r.data.invitationUrl);
+    const wa = new URL(r.data.whatsappUrl);
+    assert.equal(wa.hostname, 'wa.me');
+    assert.ok(wa.searchParams.get('text').includes(r.data.invitationUrl));
+    denied(await athlete(ca, r.data.id));
     const token = new URLSearchParams(
       new URL(r.data.invitationUrl).hash.slice(1),
     ).get('convite');
@@ -713,6 +720,21 @@ try {
     assert.equal(renewed.status, 200);
     assert.notEqual(renewed.data.invitationUrl, r.data.invitationUrl);
     assert.equal(await db.user.count({ where: { email: body.email } }), 1);
+    const listed = async () => (await ca.request('/api/coach/athletes')).data.find(item => item.athlete.id === r.data.id);
+    const entry = await listed();
+    assert.equal(entry.invitationStatus, 'Link pronto');
+    denied(await post(cb, 'invite-shared', { id: entry.id }));
+    assert.equal((await post(ca, 'invite-shared', { id: entry.id })).status, 200);
+    assert.equal((await listed()).invitationStatus, 'Enviado');
+    const password = randomBytes(20).toString('base64url');
+    const updatedToken = new URLSearchParams(new URL(renewed.data.invitationUrl).hash.slice(1)).get('convite');
+    const setPassword = token => client().request('/api/auth/set-password', { method: 'POST', body: { email: body.email, password, token } });
+    assert.equal((await setPassword(token)).status, 400);
+    assert.equal((await setPassword(updatedToken)).status, 200);
+    assert.equal((await setPassword(updatedToken)).status, 400);
+    assert.equal((await athlete(ca, r.data.id)).status, 200);
+    assert.equal((await listed()).invitationStatus, 'Aceito');
+    denied(await athlete(cb, r.data.id));
   });
   await step(
     'encerramento-revoga-consultas-alterações-e-publicações',

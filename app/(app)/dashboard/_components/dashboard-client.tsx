@@ -254,7 +254,7 @@ export function DashboardClient({ data }: { data: any }) {
               {(recentWorkouts?.length ?? 0) === 0 ? (
                 <div className="text-center py-6 text-muted-foreground">
                   <p>Nenhum treino ainda</p>
-                  <Link href="/plano"><Button variant="outline" size="sm" className="mt-2">Gerar Plano</Button></Link>
+                  <Link href="/plano"><Button variant="outline" size="sm" className="mt-2">{data.canGenerate ? 'Gerar Plano' : 'Abrir meus planos'}</Button></Link>
                 </div>
               ) : (
                 <div className="space-y-2">

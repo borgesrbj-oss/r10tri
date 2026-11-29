@@ -49,7 +49,10 @@ function recoveryDatabase() {
   let records: Array<{ identifier: string; token: string; expires: Date }> = [];
   let queue: Promise<unknown> = Promise.resolve();
   const prisma: any = {
+    $queryRaw: async (_strings: TemplateStringsArray, id: string, email?: string) =>
+      id === user.id && (!email || email === user.email) ? [user] : [],
     user: {
+      findUnique: async ({ where }: any) => where.id === user.id ? user : null,
       findMany: async ({ where }: any) => {
         const matches = where.email ? where.email.equals === user.email : where.username.equals === user.username;
         return matches ? [{ ...user }] : [];
@@ -287,7 +290,7 @@ test('área incompatível não revela o papel de uma conta sem senha correta', a
 });
 test('áreas inválidas são recusadas antes da consulta de credenciais', async () => {
   let calls = 0;
-  for (const expectedRole of ['admin', '', null, {}, ['coach']])
+  for (const expectedRole of ['superadmin', '', null, {}, ['coach']])
     assert.equal(
       await credentials.authenticateCredentials(
         { email: 'teste@example.invalid', password: secret(), expectedRole },

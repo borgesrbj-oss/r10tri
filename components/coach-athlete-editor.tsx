@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation';
 import { configuredRaceTargets, getTriathlonFormat, getTriathlonRaceTarget } from '@/lib/triathlon-race';
 import { raceTargetDraft, raceTargetPayload, TriathlonRaceEditor } from '@/components/triathlon-race-editor';
 import { TriathlonRaceTargetSummary } from '@/components/triathlon-race-target';
+import { estimateRunFrom3k, formatPaceSeconds } from '@/lib/training-zones';
 const input =
   'w-full min-w-0 rounded-lg border bg-background px-3 py-2 text-base';
 const button = 'rounded-lg border px-4 py-2 min-h-11 disabled:opacity-50';
@@ -199,7 +200,7 @@ function Blocks({
             )}
           </div>
           <label className="block">
-            Observações do bloco
+            Alvo em texto livre e observações do bloco
             <textarea
               className={input}
               rows={2}
@@ -402,6 +403,7 @@ export function CoachAthleteEditor({ data }: { data: any }) {
     ['thresholdHeartRate', 'FC limiar'],
     ['sleepHours', 'Sono (horas)'],
   ];
+  const runningTest = estimateRunFrom3k(profile.testRun3km);
   return (
     <div ref={scope} className="space-y-6">
       <header className="space-y-3">
@@ -460,6 +462,22 @@ export function CoachAthleteEditor({ data }: { data: any }) {
         </p>
       )}
       <AssessmentReview issues={reviewIssues} onReview={issue=>{setView('perfil');focusField(issue.field);}} />
+      {data.assessmentEdit && view === 'perfil' && <p className="text-sm text-muted-foreground">
+        Última atualização da triagem por {data.assessmentEdit.name || (data.assessmentEdit.role === 'coach' ? 'Coach' : 'Atleta')}, em {new Date(data.assessmentEdit.at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.
+      </p>}
+      {runningTest && view === 'perfil' && <p className="text-sm text-muted-foreground">
+        Teste de 3 km em {profile.testRun3km} · ritmo de {formatPaceSeconds(runningTest.testPaceSeconds)}/km · VDOT estimado de {runningTest.vdot.toLocaleString('pt-BR')} · limiar estimado de {formatPaceSeconds(runningTest.thresholdPaceSeconds)}/km. O limiar informado tem prioridade.
+      </p>}
+      <label className="flex items-center gap-3 rounded-xl border bg-card p-4">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={data.mayGeneratePlan}
+          disabled={busy}
+          onChange={event => send('permission', { athleteId: data.athlete.id, enabled: event.currentTarget.checked })}
+        />
+        Autorizar este atleta a gerar o próprio plano
+      </label>
       {view === 'perfil' && (
         <section className="rounded-xl border bg-card p-5 space-y-4">
           <h2 className="text-xl font-semibold">
@@ -499,6 +517,7 @@ export function CoachAthleteEditor({ data }: { data: any }) {
               {[
                 ['birthDate', 'Nascimento', 'date'],
                 ['runThresholdPace', 'Pace limiar corrida (mm:ss/km)', 'text'],
+                ['testRun3km', 'Tempo total no teste de 3 km (mm:ss)', 'text'],
                 ['swimCssPace', 'CSS (mm:ss/100m)', 'text'],
                 ['goalTime', 'Tempo objetivo', 'text'],
               ].map(([key, label, type]) => (
@@ -1081,6 +1100,14 @@ export function CoachAthleteEditor({ data }: { data: any }) {
               </button>
             </div>
           </div>
+          {data.plans.length > 0 && <form action="/api/plan/export" method="get" className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
+            <h3 className="font-semibold sm:col-span-2 lg:col-span-4">Baixar plano do atleta</h3>
+            <label>Plano<select name="planId" className={input}>{data.plans.map((plan: { id: string; name: string; status: string }) => <option key={plan.id} value={plan.id}>{plan.name}{plan.status === 'archived' ? ' (arquivado)' : ''}</option>)}</select></label>
+            <label>Formato<select name="format" className={input}><option value="pdf">PDF</option><option value="fit">Garmin FIT</option><option value="tcx">TCX</option><option value="zwo">ZWO</option></select></label>
+            <label>Semana inicial<input name="weekFrom" type="number" min={1} max={999} className={input} placeholder="Todo o plano" /></label>
+            <label>Semana final<input name="weekTo" type="number" min={1} max={999} className={input} placeholder="Somente a inicial" /></label>
+            <button type="submit" className={button}>Baixar</button>
+          </form>}
           <div className="grid gap-3 lg:grid-cols-2">
             {visible.map((w: any) => (
               <article
@@ -1125,6 +1152,11 @@ export function CoachAthleteEditor({ data }: { data: any }) {
                     {w.description}
                   </pre>
                 </details>
+                <div className="flex flex-wrap gap-3 text-sm text-primary">
+                  {['pdf', 'fit', 'tcx', 'zwo'].filter(format =>
+                    format === 'pdf' || (format === 'zwo' ? ['corrida', 'ciclismo'].includes(w.modality) : ['corrida', 'ciclismo', 'natacao'].includes(w.modality)),
+                  ).map(format => <a className="underline" key={format} href={'/api/workouts/export?' + new URLSearchParams({ id: w.id, format })}>Baixar {format.toUpperCase()}</a>)}
+                </div>
                 {editable(w) && (
                   <div className="flex flex-wrap gap-2">
                     <label className="flex items-center gap-2">

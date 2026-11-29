@@ -16,6 +16,8 @@ import {
   parsePaceSeconds,
   runThreshold,
 } from '@/lib/training-zones';
+import { buildTrainingPdf } from '@/lib/training-pdf';
+import { exportThresholds, readAsAthleteOrCoach } from '@/lib/tenant-db';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -25,6 +27,7 @@ const FORMATS = {
   tcx: 'application/vnd.garmin.tcx+xml; charset=utf-8',
   zwo: 'application/xml; charset=utf-8',
   txt: 'text/plain; charset=utf-8',
+  pdf: 'application/pdf',
 } as const;
 
 function failure(error: string, status: number) {
@@ -46,14 +49,22 @@ export async function GET(req: NextRequest) {
   if (!id || id.length > 200)
     return failure('Informe um identificador de treino válido.', 400);
   if (!Object.prototype.hasOwnProperty.call(FORMATS, format))
-    return failure('Formato inválido. Use fit, tcx, zwo ou txt.', 400);
+    return failure('Formato inválido. Use fit, tcx, zwo, txt ou pdf.', 400);
   if (mode !== 'zona' && mode !== 'km')
     return failure('Modo inválido. Use zona ou km.', 400);
 
-  const workout = await prisma.workout.findUnique({ where: { id } });
-  if (!workout) return failure('Treino não encontrado', 404);
-  if (!(await canAccessAthlete(session.user, workout.userId)))
+  const owner = await prisma.workout.findUnique({ where: { id }, select: { userId: true } });
+  if (!owner) return failure('Treino não encontrado', 404);
+  if (!(await canAccessAthlete(session.user, owner.userId)))
     return failure('Sem permissão', 403);
+  const { workout, profile } = await readAsAthleteOrCoach(session.user, async (tx) => {
+    const workout = await tx.workout.findUnique({ where: { id } });
+    const profile = workout && (format === 'fit' || format === 'zwo')
+      ? await tx.athleteProfile.findUnique({ where: { userId: workout.userId }, select: exportThresholds })
+      : null;
+    return { workout, profile };
+  });
+  if (!workout) return failure('Treino não encontrado', 404);
   if (format === 'zwo' && !['corrida', 'ciclismo'].includes(workout.modality)) {
     return failure(
       'Para natação ou força, escolha FIT, TCX ou TXT. O formato ZWO é destinado a corrida e ciclismo.',
@@ -61,12 +72,6 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const profile =
-    format === 'fit' || format === 'zwo'
-      ? await prisma.athleteProfile.findUnique({
-          where: { userId: workout.userId },
-        })
-      : null;
   let content: string | Uint8Array;
   try {
     if (format === 'fit') {
@@ -77,7 +82,8 @@ export async function GET(req: NextRequest) {
             runThreshold(profile) ?? parsePaceSeconds(profile?.runPace),
         }),
       );
-    } else if (format === 'tcx') content = buildTcx(workout);
+    } else if (format === 'pdf') content = buildTrainingPdf(workout.title, [workout]);
+    else if (format === 'tcx') content = buildTcx(workout);
     else if (format === 'zwo')
       content = buildZwo(workout, { ftp: bikeThreshold(profile) });
     else content = buildTxt(workout);

@@ -16,7 +16,11 @@ export async function GET(
     let result: unknown;
     if (action === 'invitations') {
       result = await prisma.coachAthlete.findMany({
-        where: { athleteId: actor.id, status: 'pending' },
+        where: {
+          athleteId: actor.id, status: 'pending',
+          OR: [{ invitationExpiresAt: null }, { invitationExpiresAt: { gt: new Date() } }],
+          coach: { blockedAt: null, archivedAt: null, role: 'coach' },
+        },
         select: {
           id: true,
           createdAt: true,
@@ -70,8 +74,10 @@ export async function POST(
       (actor: Actor, input: unknown) => Promise<unknown>
     > = {
       invite: service.inviteAthlete,
+      'invite-shared': service.confirmInvitationShared,
       respond: service.respondInvitation,
       end: service.endLink,
+      permission: service.setAthleteGeneration,
       notes:service.saveDraftNotes,
       message: service.coachMessage,
       race: service.coachRace,

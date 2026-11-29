@@ -81,7 +81,7 @@ const healthQuestions = [
   ['medicalConditions', 'Você tem alguma condição médica relevante para o treino?'],
 ] as const;
 
-export function CoachQuestionnaire({ profile, races = [], generationErrors = [], generationIssues = [], reviewField, onComplete }: { profile: any; races?: { name: string; date: string | Date; distance?: string }[]; generationErrors?: string[]; generationIssues?: AssessmentIssue[]; reviewField?: string; onComplete: (opts?: { modality?: string; startDate?: string; weeks?: number }) => Promise<void> | void }) {
+export function CoachQuestionnaire({ profile, races = [], generationErrors = [], generationIssues = [], reviewField, canGenerate = true, onComplete }: { profile: any; races?: { name: string; date: string | Date; distance?: string }[]; generationErrors?: string[]; generationIssues?: AssessmentIssue[]; reviewField?: string; canGenerate?: boolean; onComplete: (opts?: { modality?: string; startDate?: string; weeks?: number }) => Promise<void> | void }) {
   const router=useRouter();
   const confirmedProfile = Boolean(profile?.coachAssessmentDone || profile?.profileCompleted);
   const [step, setStep] = useState(()=>reviewField?assessmentIssue(reviewField,'')?.step??0:0);
@@ -813,7 +813,7 @@ export function CoachQuestionnaire({ profile, races = [], generationErrors = [],
                   <Label>Outras limitações ou observações</Label>
                   <Textarea name="limitations" value={form.limitations} onChange={e => set('limitations', e.target.value)} placeholder="Ex.: Só consigo nadar 2x na semana, treino no horário do almoço..." rows={2} />
                 </div>
-                <div className="border-t pt-4 mt-2 space-y-4">
+                {canGenerate && <div className="border-t pt-4 mt-2 space-y-4">
                   <div className="space-y-2">
                     <Label className="text-base">📅 Quando começar o plano?</Label>
                     <Input type="date" value={planStartDate} min={todayStr} onChange={e => setPlanStartDate(e.target.value)} />
@@ -829,7 +829,7 @@ export function CoachQuestionnaire({ profile, races = [], generationErrors = [],
                     </div>
                     <p className="text-xs text-muted-foreground">Em “Automático”, o plano considera a prova prioritária e mais duas semanas de transição, limitado a 52 semanas; sem prova, usa 12 semanas.</p>
                   </div>
-                </div>
+                </div>}
               </>
             )}
           </CardContent>
@@ -846,7 +846,7 @@ export function CoachQuestionnaire({ profile, races = [], generationErrors = [],
         <span className="text-sm text-muted-foreground">{step + 1} de {STEPS.length}</span>
         {isLast ? (
           <Button onClick={handleSaveAndGenerate} loading={saving} size="lg">
-            <Sparkles className="mr-2 h-4 w-4" /> Gerar Plano Personalizado
+            {canGenerate ? <><Sparkles className="mr-2 h-4 w-4" /> Gerar Plano Personalizado</> : 'Salvar triagem'}
           </Button>
         ) : (
           <Button onClick={() => { setAttempted(true); const currentIssues=stepIssues(current.key);setServerIssues(currentIssues);setEditedFields([]);const messages = currentIssues.map(issue=>issue.message); const required=missing.filter(item=>item.step===step); setErrors([...messages,...required.map(item=>`${item.label}: preencha este campo.`)]); if(required.length)return; if (!messages.length) setStep(s => s + 1); }}>

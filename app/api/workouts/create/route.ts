@@ -1,4 +1,4 @@
-import { canAccessAthlete } from '@/lib/coach-access';
+import { calendarEditDeniedMessage, canAccessAthlete, mayGeneratePlan } from '@/lib/coach-access';
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
@@ -57,6 +57,8 @@ export async function POST(req: NextRequest) {
     validPlanId = plan.id;
   }
 
+  if (!(await mayGeneratePlan(session.user)))
+    return Response.json({ error: calendarEditDeniedMessage }, { status: 403 });
   const workout = await prisma.workout.create({
     data: {
       userId,

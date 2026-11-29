@@ -156,6 +156,7 @@ try {
     coach = await login(identities.coach);
     assert.equal((await coach.request('/api/auth/session')).data.user.role, 'coach');
     assert.equal((await atletaA.request('/api/auth/session')).data.user.role, 'atleta');
+    await prisma.coachAthlete.create({ data: { coachId: identities.coach.id, athleteId: identities.atletaA.id, status: 'active', mayGeneratePlan: true } });
   });
   await check(async () => {
     denied(await atletaA.request('/api/athlete/create', { method: 'POST', body: { email: identities.convite.email } }));
@@ -286,6 +287,24 @@ try {
       assert.ok(files.some(file => file.name.endsWith(extension)));
       assert.ok(files.some(file => file.name === 'COMO_IMPORTAR.txt'));
       assert.equal(files.length, await prisma.workout.count({ where: { planId } }) + 1);
+      if (format === 'fit') {
+        const scope = new URLSearchParams({ planId, format, weekFrom: '1', weekTo: '2' });
+        const block = await coach.request(`/api/plan/export?${scope}`, { binary: true });
+        assert.equal(block.status, 200);
+        const blockFiles = Object.keys((await JSZip.loadAsync(block.bytes)).files);
+        const expected = await prisma.workout.count({ where: { planId, weekNumber: { gte: 1, lte: 2 } } });
+        assert.equal(blockFiles.length, expected + 1);
+        assert.ok(blockFiles.filter(name => name !== 'COMO_IMPORTAR.txt').every(name => /_S0[12]_/.test(name)));
+        scope.set('format', 'pdf');
+        const pdf = await coach.request(`/api/plan/export?${scope}`, { binary: true });
+        assert.equal(pdf.status, 200);
+        assert.equal(pdf.contentType, 'application/pdf');
+        assert.ok(pdf.bytes.subarray(0, 5).equals(Buffer.from('%PDF-')));
+        denied(await atletaB.request(`/api/plan/export?${scope}`));
+        const workoutPdf = await atletaA.request(`/api/workouts/export?id=${workout.id}&format=pdf`, { binary: true });
+        assert.equal(workoutPdf.status, 200);
+        assert.ok(workoutPdf.bytes.subarray(0, 5).equals(Buffer.from('%PDF-')));
+      }
       for (const file of files.filter(entry => entry.name.endsWith(extension))) {
         if (extension === '.fit') {
           const decoder = new Decoder(Stream.fromByteArray(await file.async('nodebuffer')));
@@ -329,7 +348,9 @@ try {
 
   await check(async()=>{
     const all=await atletaA.request('/api/workouts'),bike=all.data.find(w=>w.planId===planId&&w.modality==='ciclismo'&&!w.completed);assert.ok(bike);
-    const history=await prisma.workout.create({data:{userId:identities.atletaA.id,modality:'ciclismo',date:new Date(Date.now()+86400000),duration:bike.duration,structure:bike.structure,completed:true,description:bike.description,title:'Histórico fictício preservado'}});
+    const activePlan = await prisma.trainingPlan.findUniqueOrThrow({ where: { id: planId }, select: { endDate: true } });
+    const futureOutsidePlan = new Date(activePlan.endDate.getTime() + 7 * 86400000);
+    const history=await prisma.workout.create({data:{userId:identities.atletaA.id,modality:'ciclismo',date:futureOutsidePlan,duration:bike.duration,structure:bike.structure,completed:true,description:bike.description,title:'Histórico fictício preservado'}});
     const before=JSON.stringify(history.structure);
     const response=await atletaA.request('/api/profile',{method:'POST',body:{ftp:250,hasPowerMeter:true,hasTrainer:false}});assert.equal(response.status,200);
     const changed=await prisma.workout.findUnique({where:{id:bike.id}}),unchanged=await prisma.workout.findUnique({where:{id:history.id}});

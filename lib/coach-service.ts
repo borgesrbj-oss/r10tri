@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from './db';
-import { activeLink, CoachError, type Actor } from './coach-access';
+import { activeLink, CoachError, lockAthleteCalendar, type Actor } from './coach-access';
 import {
   compileSession,
   draftPreview,
@@ -21,8 +21,9 @@ import { calendarDay, generateStructuredPlan, readWorkoutStructure } from './tra
 import { buildBrickTransition, describeBrickTransition, isBrickTransition } from './brick-transition';
 import { editWorkoutStructure } from './workout-edit';
 import { describeStructure } from './training-structure';
-import { newInvitation, invitationUrl } from './invitations';
+import { INVITATION_DURATION_MS, newInvitation, invitationUrl } from './invitations';
 import { configuredAppOrigin } from './auth-policy';
+import { assumePlanWriter } from './tenant-db';
 import { retargetBike } from './workout-reassessment';
 import { trainingFeedback } from './training-feedback';
 import { coachRaceTargetsSchema, configuredRaceTargets, getTriathlonFormat, getTriathlonRaceTarget, triathlonLevel } from './triathlon-race';
@@ -138,7 +139,7 @@ export async function inviteAthlete(actor: Actor, input: unknown) {
   coach(actor);
   const b = z
     .object({
-      email: z.email().max(254),
+      email: z.string().trim().email().max(254),
       name: z.string().trim().min(1).max(120),
       whatsapp: z.string().max(30).optional(),
     })
@@ -149,7 +150,7 @@ export async function inviteAthlete(actor: Actor, input: unknown) {
       where: { email: { equals: email, mode: 'insensitive' } },
       select: { id: true, role: true, password: true },
     });
-    if (existing?.role === 'coach' || existing?.id === actor.id)
+    if ((existing && existing.role !== 'atleta') || existing?.id === actor.id)
       throw new CoachError(
         'Não é possível vincular essa conta como atleta.',
         409,
@@ -162,7 +163,7 @@ export async function inviteAthlete(actor: Actor, input: unknown) {
         coachId_athleteId: { coachId: actor.id, athleteId: athlete.id },
       },
     });
-    if (previous?.status === 'active') {
+    if (previous?.status === 'active' || previous?.status === 'invited') {
       if (existing?.password)
         throw new CoachError('Este atleta já tem vínculo ativo com você.', 409);
       const invitation = newInvitation(email);
@@ -170,25 +171,26 @@ export async function inviteAthlete(actor: Actor, input: unknown) {
         where: { identifier: invitation.record.identifier },
       });
       await tx.verificationToken.create({ data: invitation.record });
+      await tx.coachAthlete.update({ where: { id: previous.id }, data: { invitationExpiresAt: invitation.record.expires } });
       await audit(tx, previous.id, actor.id, 'primeiro_acesso_renovado', {});
+      const url = invitationUrl(configuredAppOrigin(), email, invitation.token);
       return {
         ok: true,
         id: athlete.id,
-        invitationUrl: invitationUrl(
-          configuredAppOrigin(),
-          email,
-          invitation.token,
-        ),
+        invitationUrl: url,
+        whatsappUrl: buildWaLink(b.whatsapp, 'Você recebeu um convite para entrar no Gotri. Defina sua senha em até 48 horas: ' + url),
         message:
           'Convite de primeiro acesso renovado. Os links anteriores foram invalidados.',
       };
     }
-    if (previous?.status === 'pending')
+    if (previous?.status === 'pending' && (!previous.invitationExpiresAt || previous.invitationExpiresAt > new Date()))
       return {
         ok: true,
         pending: true,
         message: 'Convite pendente. O atleta pode aceitar na própria área.',
       };
+    const firstInvitation = existing ? null : newInvitation(email);
+    const expiresAt = firstInvitation?.record.expires ?? new Date(Date.now() + INVITATION_DURATION_MS);
     const link = await tx.coachAthlete.upsert({
       where: {
         coachId_athleteId: { coachId: actor.id, athleteId: athlete.id },
@@ -196,10 +198,13 @@ export async function inviteAthlete(actor: Actor, input: unknown) {
       create: {
         coachId: actor.id,
         athleteId: athlete.id,
-        status: existing ? 'pending' : 'active',
+        status: existing ? 'pending' : 'invited',
+        invitationExpiresAt: expiresAt,
       },
       update: {
         status: 'pending',
+        invitationExpiresAt: expiresAt,
+        mayGeneratePlan: false,
         respondedAt: null,
         revision: { increment: 1 },
       },
@@ -212,10 +217,9 @@ export async function inviteAthlete(actor: Actor, input: unknown) {
       { name: b.name },
     );
     let url: string | undefined;
-    if (!existing) {
-      const invitation = newInvitation(email);
-      await tx.verificationToken.create({ data: invitation.record });
-      url = invitationUrl(configuredAppOrigin(), email, invitation.token);
+    if (firstInvitation) {
+      await tx.verificationToken.create({ data: firstInvitation.record });
+      url = invitationUrl(configuredAppOrigin(), email, firstInvitation.token);
       await tx.athleteProfile.create({
         data: { userId: athlete.id, availableDays: [], whatsapp: b.whatsapp },
       });
@@ -225,6 +229,7 @@ export async function inviteAthlete(actor: Actor, input: unknown) {
       id: athlete.id,
       pending: Boolean(existing),
       invitationUrl: url,
+      whatsappUrl: url ? buildWaLink(b.whatsapp, 'Você recebeu um convite para entrar no Gotri. Defina sua senha em até 48 horas: ' + url) : null,
       message: existing
         ? 'Convite disponível na área do atleta. O acesso só será liberado após o aceite.'
         : 'Novo atleta cadastrado. Compartilhe o link de primeiro acesso de forma privada.',
@@ -238,7 +243,11 @@ export async function respondInvitation(actor: Actor, input: unknown) {
   const b = z.object({ id: identity, accept: z.boolean() }).parse(input);
   return prisma.$transaction(async (tx) => {
     const changed = await tx.coachAthlete.updateMany({
-      where: { id: b.id, athleteId: actor.id, status: 'pending' },
+      where: {
+        id: b.id, athleteId: actor.id, status: 'pending',
+        OR: [{ invitationExpiresAt: null }, { invitationExpiresAt: { gt: new Date() } }],
+        coach: { blockedAt: null, archivedAt: null, role: 'coach' },
+      },
       data: {
         status: b.accept ? 'active' : 'rejected',
         respondedAt: new Date(),
@@ -257,18 +266,44 @@ export async function respondInvitation(actor: Actor, input: unknown) {
     return { ok: true };
   }, serial);
 }
+export async function confirmInvitationShared(actor: Actor, input: unknown) {
+  coach(actor);
+  const body = z.object({ id: identity }).parse(input);
+  return prisma.$transaction(async tx => {
+    const updated = await tx.coachAthlete.updateMany({
+      where: {
+        id: body.id, coachId: actor.id, status: 'invited',
+        invitationExpiresAt: { gt: new Date() },
+        coach: { role: 'coach', blockedAt: null, archivedAt: null },
+      },
+      data: { revision: { increment: 1 } },
+    });
+    if (updated.count !== 1) throw new CoachError('Convite ativo não encontrado. Renove o link se tiver expirado.', 404);
+    await audit(tx, body.id, actor.id, 'envio_convite_confirmado', {});
+    return { ok: true };
+  }, serial);
+}
 export async function endLink(actor: Actor, input: unknown) {
   const b = z.object({ athleteId: identity }).parse(input);
   return prisma.$transaction(async (tx) => {
     const link = await activeLink(tx, actor, b.athleteId, true);
     await tx.coachAthlete.update({
       where: { id: link.id },
-      data: { status: 'ended', respondedAt: new Date() },
+      data: { status: 'ended', respondedAt: new Date(), mayGeneratePlan: false },
     });
     await audit(tx, link.id, actor.id, 'vinculo_encerrado', {
       historyPreserved: true,
     });
     return { ok: true };
+  }, serial);
+}
+export async function setAthleteGeneration(actor: Actor, input: unknown) {
+  const body = z.object({ athleteId: identity, enabled: z.boolean() }).parse(input);
+  return prisma.$transaction(async tx => {
+    const link = await activeLink(tx, actor, body.athleteId, true);
+    await tx.coachAthlete.update({ where: { id: link.id }, data: { mayGeneratePlan: body.enabled } });
+    await audit(tx, link.id, actor.id, 'permissao_gerar_plano_alterada', { enabled: body.enabled });
+    return { ok: true, enabled: body.enabled };
   }, serial);
 }
 export async function coachProfile(actor: Actor, input: unknown) {
@@ -288,10 +323,15 @@ export async function coachProfile(actor: Actor, input: unknown) {
         422,
         parsed.errors,
       );
+    const assessmentEdit = {
+      assessmentEditedAt: new Date(),
+      assessmentEditorId: actor.id,
+      coachAssessmentDone: assessmentReadiness({ ...previous, ...parsed.data }).complete,
+    };
     const profile = await tx.athleteProfile.upsert({
       where: { userId: b.athleteId },
-      create: { userId: b.athleteId, availableDays: [], ...parsed.data },
-      update: parsed.data,
+      create: { userId: b.athleteId, availableDays: [], ...parsed.data, ...assessmentEdit },
+      update: { ...parsed.data, ...assessmentEdit },
     });
     await audit(tx, link.id, actor.id, 'dados_esportivos_atualizados', {
       before: publicProfile(previous),
@@ -643,6 +683,8 @@ export async function publishDraft(actor: Actor, input: unknown) {
     })
     .parse(input);
   return prisma.$transaction(async (tx) => {
+    await activeLink(tx, actor, b.athleteId);
+    await lockAthleteCalendar(tx, b.athleteId);
     const { link, draft, payload } = await loadDraft(
       tx,
       actor,
@@ -689,6 +731,7 @@ export async function publishDraft(actor: Actor, input: unknown) {
         changes: json({ sessions: snapshots, review }),
       },
     });
+    await assumePlanWriter(tx, actor);
     let plan = await tx.trainingPlan.findFirst({
       where: { userId: b.athleteId, status: 'active' },
       orderBy: { createdAt: 'desc' },
@@ -761,6 +804,7 @@ export async function publishDraft(actor: Actor, input: unknown) {
         ...(payload.generation ? { raceId: payload.generation.raceId ?? null } : {}),
       },
     });
+    await tx.$executeRaw`SET LOCAL ROLE NONE`;
     await tx.coachDraft.update({
       where: { id: draft.id },
       data: {
@@ -848,7 +892,10 @@ export async function coachAthleteData(actor: Actor, athleteId: string) {
       select: { id: true, name: true, email: true, createdAt: true },
     });
     const { profile, workouts } = await state(tx, athleteId);
-    const [races, drafts, publications, audits, history] = await Promise.all([
+    const assessmentEditor = profile?.assessmentEditorId && await tx.user.findUnique({
+      where: { id: profile.assessmentEditorId }, select: { name: true, role: true },
+    });
+    const [races, drafts, publications, audits, history, plans] = await Promise.all([
       tx.targetRace.findMany({
         where: { userId: athleteId },
         orderBy: { date: 'asc' },
@@ -873,9 +920,18 @@ export async function coachAthleteData(actor: Actor, athleteId: string) {
         orderBy: { date: 'desc' },
         take: 100,
       }),
+      tx.trainingPlan.findMany({
+        where: { userId: athleteId },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, name: true, status: true },
+      }),
     ]);
     return {
       athlete: user,
+      mayGeneratePlan: link.mayGeneratePlan,
+      assessmentEdit: profile?.assessmentEditedAt && assessmentEditor
+        ? { at: profile.assessmentEditedAt, name: assessmentEditor.name, role: assessmentEditor.role }
+        : null,
       profile: publicProfile(profile),
       races,
       workouts,
@@ -893,6 +949,7 @@ export async function coachAthleteData(actor: Actor, athleteId: string) {
         };
       }),
       publications,
+      plans,
       audits,
     };
   });
@@ -901,8 +958,14 @@ export async function coachAthleteData(actor: Actor, athleteId: string) {
 export async function coachList(actor: Actor) {
   coach(actor);
   const links = await prisma.coachAthlete.findMany({
-    where: { coachId: actor.id, status: { in: ['active', 'pending'] } },
+    where: { coachId: actor.id, status: { in: ['active', 'pending', 'invited'] } },
     include: {
+      audits: {
+        where: { action: { in: ['atleta_cadastrado', 'primeiro_acesso_renovado', 'envio_convite_confirmado'] } },
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        select: { action: true },
+      },
       athlete: {
         select: {
           id: true,
@@ -943,12 +1006,15 @@ export async function coachList(actor: Actor) {
   return links.map((l) => ({
     id: l.id,
     status: l.status,
+    invitationStatus: l.status === 'active' ? 'Aceito' :
+      l.invitationExpiresAt && l.invitationExpiresAt <= new Date() ? 'Expirado' :
+      l.status === 'pending' || l.audits[0]?.action === 'envio_convite_confirmado' ? 'Enviado' : 'Link pronto',
     athlete: l.athlete,
-    ...(l.status === 'pending'
+    ...(l.status !== 'active'
       ? {
           athlete: {
             id: l.athlete.id,
-            name: 'Convite pendente',
+            name: l.status === 'invited' ? l.athlete.name : 'Convite pendente',
             email: l.athlete.email,
           },
         }

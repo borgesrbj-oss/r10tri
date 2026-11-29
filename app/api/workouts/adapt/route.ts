@@ -9,6 +9,7 @@ import { plannedWorkoutMetrics } from '@/lib/triathlon-metrics';
 import { editWorkoutStructure, lighterWorkoutStructure } from '@/lib/workout-edit';
 import { BRICK_ADJUSTMENT_MESSAGE, reviewWorkoutAdjustment } from '@/lib/workout-adjustment';
 import { z } from 'zod';
+import { calendarEditDeniedMessage, mayGeneratePlan } from '@/lib/coach-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,8 +45,9 @@ function planWeekOf(date: Date, startsOn: Date) {
 }
 
 export async function POST(req: Request) {
-  const userId = (await auth())?.user?.id;
-  if (!userId) return Response.json({ error: 'Não autorizado' }, { ...options, status: 401 });
+  const actor = (await auth())?.user;
+  if (!actor?.id) return Response.json({ error: 'Não autorizado' }, { ...options, status: 401 });
+  const userId = actor.id;
   const parsed = requestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: 'Confira a ação, a duração ou a data.' }, { ...options, status: 422 });
   const input = parsed.data;
@@ -61,6 +63,8 @@ export async function POST(req: Request) {
         throw new AdjustmentError('A edição está disponível para treinos pendentes do plano ativo. Para ajustar uma sessão publicada pelo coach, solicite sua revisão.', 409);
       }
       if (workout.brickGroupId) throw new AdjustmentError(BRICK_ADJUSTMENT_MESSAGE, 409);
+      if (!(await mayGeneratePlan(actor, tx, !input.preview)))
+        throw new AdjustmentError(calendarEditDeniedMessage, 403);
       const requestedDate = input.date ? calendarDay(input.date) : null;
       if (input.action === 'mover' && !requestedDate) throw new AdjustmentError('Escolha a nova data.');
       const date = input.action === 'mover' && requestedDate ? requestedDate : workout.date;

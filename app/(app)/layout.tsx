@@ -1,5 +1,5 @@
 import { CoachInbox } from '@/components/coach-inbox';
-import { auth } from '@/auth';
+import { authWithAdmin } from '@/auth';
 import { redirect } from 'next/navigation';
 import { AppNav } from '@/components/app-nav';
 import type { Metadata } from 'next';
@@ -14,8 +14,9 @@ export default async function AppLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await auth();
+  const session = await authWithAdmin();
   if (!session?.user) redirect('/login');
+  if (session.user.role === 'admin') redirect('/admin');
   return (
     <div className="min-h-screen bg-background">
       <AppNav />

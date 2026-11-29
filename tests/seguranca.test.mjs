@@ -29,8 +29,10 @@ function load(file, prisma = {}, user = { id: 'atleta-a', role: 'atleta' }) {
     },
     '@/auth': { auth: async () => (user ? { user } : null) },
     '@/lib/db': { prisma },
+    '@/lib/tenant-db': { readAsAthleteOrCoach: (_actor, read) => read(prisma) },
     '@/lib/coach-access': {
       canAccessAthlete: async (actor, id) => actor.id === id,
+      mayGeneratePlan: async () => true,
       CoachError: class extends Error {
         constructor(message, status) {
           super(message);
@@ -388,6 +390,7 @@ function invitationDatabase({ expired = false, password = null } = {}) {
   };
   let updates = 0;
   const prisma = {
+    coachAthlete: { findFirst: async () => null },
     verificationToken: {
       findUnique: async ({ where }) =>
         record &&

@@ -31,6 +31,16 @@ export async function POST(request: NextRequest) {
     const now = new Date();
     const reset = createPasswordReset(user.id, now);
     const ready = await prisma.$transaction(async (transaction) => {
+      const current = await transaction.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "User"
+        WHERE "id" = ${user.id} AND "email" = ${user.email}
+          AND "blockedAt" IS NULL AND "archivedAt" IS NULL AND NOT "mustChangePassword"
+          AND NOT EXISTS (
+            SELECT 1 FROM "CoachAthlete" link WHERE link."athleteId" = "User"."id" AND link."status" = 'invited'
+          )
+        FOR UPDATE
+      `;
+      if (!current.length) return false;
       const recent = await transaction.verificationToken.findFirst({
         where: { identifier: passwordResetIdentifier(user.id) },
         orderBy: { expires: 'desc' },

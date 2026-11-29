@@ -43,11 +43,12 @@ const profile = {
 function endpoint({
   savedProfile = profile as TrainingProfile,
   savedRaces,
+  generationAllowed = true,
   user = { id: 'atleta-atual', role: 'atleta' } as {
     id: string;
     role: string;
   } | null,
-}: { savedProfile?: TrainingProfile; savedRaces?: TrainingRace[]; user?: { id: string; role: string } | null } = {}) {
+}: { savedProfile?: TrainingProfile; savedRaces?: TrainingRace[]; user?: { id: string; role: string } | null; generationAllowed?: boolean } = {}) {
   const state = {
     archives: 0,
     createdPlan: null as any,
@@ -119,8 +120,13 @@ function endpoint({
     },
     '@/auth': { auth: async () => (user ? { user } : null) },
     '@/lib/db': { prisma },
+    '@/lib/tenant-db': { assumePlanWriter: async () => {} },
     '@/lib/coach-access': {
       canAccessAthlete: async (actor: any, id: string) => actor.id === id,
+      mayGeneratePlan: async () => generationAllowed,
+      hasFutureCoachWorkouts: async () => false,
+      lockAthleteCalendar: async () => {},
+      generationDeniedMessage: 'Permissão necessária.',
     },
     '@/lib/plan-engine': {
       generateNutrition: () => 'Orientações gerais de alimentação.',
@@ -402,6 +408,14 @@ test('opções de geração inválidas não são rotuladas como erro de triagem'
  const response=await endpoint().post({weeks:53});
  assert.equal(response.status,422);
  assert.equal((await response.json()).assessmentIssues,undefined);
+});
+
+test('atleta sem liberação não obtém prévia nem gera plano', async () => {
+  const route = endpoint({ generationAllowed: false });
+  assert.equal((await route.post({ weeks: 1, preview: true })).status, 403);
+  assert.equal((await route.post({ weeks: 1 })).status, 403);
+  assert.equal(route.state.generationArguments, null);
+  assert.equal(route.state.archives, 0);
 });
 
 test('km sem pace aponta a triagem e preserva o plano, sem voltar silenciosamente para minutos',async()=>{

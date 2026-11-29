@@ -33,9 +33,33 @@ export function ftpFromTwentyMinutes(watts: unknown): number | null {
   return value != null && value >= 1 && value <= 1500 ? Math.max(1, Math.round(value * 0.95)) : null;
 }
 
-export function runThreshold(profile: TrainingProfile | null): number | null {
+export function estimateRunFrom3k(value: unknown) {
+  const seconds = parsePaceSeconds(value);
+  if (seconds === null || seconds < 420 || seconds > 1800) return null;
+  const minutes = seconds / 60;
+  const velocity = 3000 / minutes;
+  // Daniels/Gilbert: custo de oxigênio em função da velocidade e fração sustentável.
+  const oxygenCost = (speed: number) => -4.60 + 0.182258 * speed + 0.000104 * speed ** 2;
+  const fraction = (duration: number) =>
+    0.8 + 0.1894393 * Math.exp(-0.012778 * duration) + 0.2989558 * Math.exp(-0.1932605 * duration);
+  const vdot = oxygenCost(velocity) / fraction(minutes);
+  // Resolver o mesmo modelo para o esforço de 60 minutos.
+  const targetCost = vdot * fraction(60);
+  const thresholdVelocity = (-0.182258 + Math.sqrt(0.182258 ** 2 + 4 * 0.000104 * (targetCost + 4.60))) / (2 * 0.000104);
+  return {
+    testPaceSeconds: Math.round(seconds / 3),
+    vdot: Math.round(vdot * 10) / 10,
+    thresholdPaceSeconds: Math.round(60000 / thresholdVelocity),
+  };
+}
+
+function measuredRunThreshold(profile: TrainingProfile | null) {
   const value = parsePaceSeconds(profile?.runThresholdPace) ?? parsePaceSeconds(profile?.testRunPace);
   return value != null && value >= 90 && value <= 1200 ? value : null;
+}
+
+export function runThreshold(profile: TrainingProfile | null): number | null {
+  return measuredRunThreshold(profile) ?? estimateRunFrom3k(profile?.testRun3km)?.thresholdPaceSeconds ?? null;
 }
 
 export function swimThreshold(profile: TrainingProfile | null): number | null {
@@ -90,9 +114,12 @@ export function targetForZone(profile: TrainingProfile | null, modality: Trainin
     if (threshold) {
       const [lo, hi] = RUN[zone];
       const low = Math.round(threshold * lo), high = Math.round(threshold * hi);
-      return { basis: 'run_threshold', unit: 's/km', low, high, source: 'Faixa operacional relativa ao limiar informado/testado; revisar com o treinador.', text: `${formatPaceSeconds(low)}–${formatPaceSeconds(high)}/km` };
+      const source = measuredRunThreshold(profile)
+        ? 'Faixa operacional relativa ao limiar informado ou testado.'
+        : `VDOT estimado de ${estimateRunFrom3k(profile?.testRun3km)?.vdot} no teste de 3 km, com limiar estimado pelo modelo de 60 min. Revise o alvo com o coach.`;
+      return { basis: 'run_threshold', unit: 's/km', low, high, source, text: `${formatPaceSeconds(low)}–${formatPaceSeconds(high)}/km` };
     }
-    return effortTarget(zone, 'Limiar de corrida não informado; tempo de 3 km isolado e ritmo desejado não foram tratados como VDOT.');
+    return effortTarget(zone, 'Sem limiar informado ou teste de 3 km válido. Alvo por percepção de esforço.');
   }
   const css = swimThreshold(profile);
   if (css) {

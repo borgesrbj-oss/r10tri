@@ -25,8 +25,8 @@ const colors: Record<string, string> = { natacao: 'bg-blue-50 dark:bg-blue-950',
 const initialLog = { actualDuration: '', actualDistance: '', rpe: '', weight: '', notes: '', sleepHours: '', fatigueScore: '', painScore: '', normalizedPowerWatts: '', averagePowerWatts: '' };
 const metricNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 
-export function CalendarioClient({ workouts, initialAnchor, initialView }: {
-  workouts: any[]; initialAnchor: string; initialView: CalendarView;
+export function CalendarioClient({ workouts, initialAnchor, initialView, canEdit }: {
+  workouts: any[]; initialAnchor: string; initialView: CalendarView; canEdit: boolean;
 }) {
   const [filter, setFilter] = useState('todos');
   const [view,setView]=useState<CalendarView>(initialView);
@@ -167,7 +167,7 @@ export function CalendarioClient({ workouts, initialAnchor, initialView }: {
                             <ClipboardEdit className="h-4 w-4 mr-1" /> Registrar
                           </Button>
                         )}
-                      </div><WorkoutActions workout={w} onChanged={date=>{setAnchor(date);setView("semana");}} /></div>
+                      </div>{(canEdit || w.coachManaged) && <WorkoutActions workout={w} onChanged={date=>{setAnchor(date);setView("semana");}} />}</div>
                     );
                   })}
                 </div>

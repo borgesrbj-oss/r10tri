@@ -118,7 +118,9 @@ test('metas específicas usam FTP, CSS e limiar explícitos; sem dados usam perc
   assert.equal(targetForZone(profile, 'natacao', 'Z4').unit, 's/100m');
   assert.equal(targetForZone(profile, 'corrida', 'Z4').unit, 's/km');
   for (const modality of ['corrida', 'natacao', 'ciclismo'] as const) assert.equal(targetForZone({}, modality, 'Z2').unit, 'RPE');
-  assert.equal(targetForZone({ testRun3km: '14:30' }, 'corrida', 'Z4').unit, 'RPE');
+  assert.equal(targetForZone({ testRun3km: '14:30' }, 'corrida', 'Z4').unit, 's/km');
+  assert.match(targetForZone({ testRun3km: '14:30' }, 'corrida', 'Z4').source, /VDOT estimado/);
+  assert.equal(targetForZone({ testRun3km: '04:30' }, 'corrida', 'Z4').unit, 'RPE');
   assert.equal(targetForZone({ ftp: 200, hasPowerMeter: false, hasTrainer: false }, 'ciclismo', 'Z2').unit, 'RPE');
 });
 

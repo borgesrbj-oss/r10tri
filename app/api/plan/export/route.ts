@@ -11,9 +11,11 @@ import {
   slugify,
   WorkoutExportError,
 } from '@/lib/export-builders';
-import { paceToSec } from '@/lib/plan-engine';
-import { bikeThreshold } from '@/lib/training-zones';
+import { bikeThreshold, parsePaceSeconds, runThreshold } from '@/lib/training-zones';
 import JSZip from 'jszip';
+import { buildTrainingPdf } from '@/lib/training-pdf';
+import type { Prisma } from '@prisma/client';
+import { exportThresholds, readAsAthleteOrCoach } from '@/lib/tenant-db';
 
 // Exporta o PLANO COMPLETO (todos os treinos, ou de uma modalidade) em um único .ZIP
 // nos formatos nativos: Garmin (.FIT por treino) ou MyWhoosh/Zwift (.ZWO; natação/força em .txt).
@@ -23,7 +25,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
 
   const planId = req.nextUrl.searchParams.get('planId');
-  const platform = (
+  const requestedFormat = (req.nextUrl.searchParams.get('format') || 'fit').toLowerCase();
+  const platform = requestedFormat === 'zwo' ? 'zwift' : (
     req.nextUrl.searchParams.get('platform') || 'garmin'
   ).toLowerCase();
   const modality = (
@@ -34,41 +37,63 @@ export async function GET(req: NextRequest) {
       ? 'km'
       : 'zona';
   // Formato do Garmin: 'fit' (p/ relógio via USB) ou 'tcx' (p/ TrainingPeaks). Exporta UM só por vez.
-  const format =
-    (req.nextUrl.searchParams.get('format') || 'fit').toLowerCase() === 'tcx'
-      ? 'tcx'
-      : 'fit';
+  const format = requestedFormat === 'tcx' ? 'tcx' : 'fit';
+  const from = req.nextUrl.searchParams.get('weekFrom')?.trim();
+  const to = req.nextUrl.searchParams.get('weekTo')?.trim();
+  if ((from && !/^[1-9]\d{0,2}$/.test(from)) || (to && !/^[1-9]\d{0,2}$/.test(to)) ||
+      (to && (!from || Number(to) < Number(from)))) {
+    return NextResponse.json({ error: 'Informe uma semana inicial e uma semana final válidas.' }, { status: 400 });
+  }
   if (!planId)
     return NextResponse.json({ error: 'planId obrigatório' }, { status: 400 });
 
-  const plan = await prisma.trainingPlan.findUnique({ where: { id: planId } });
-  if (!plan)
+  const owner = await prisma.trainingPlan.findUnique({ where: { id: planId }, select: { userId: true } });
+  if (!owner)
     return NextResponse.json(
       { error: 'Plano não encontrado' },
       { status: 404 },
     );
 
-  if (!(await canAccessAthlete(session.user, plan.userId))) {
+  if (!(await canAccessAthlete(session.user, owner.userId))) {
     return NextResponse.json({ error: 'Sem permissão' }, { status: 403 });
   }
 
-  const where: any = { planId, paused: false };
+  const where: Prisma.WorkoutWhereInput = { planId, userId: owner.userId, paused: false };
   if (modality !== 'todos') where.modality = modality;
-  const workouts = await prisma.workout.findMany({
-    where,
-    orderBy: [{ date: 'asc' }, { brickGroupId: 'asc' }, { partOrder: 'asc' }, { id: 'asc' }],
+  if (from) where.weekNumber = { gte: Number(from), lte: Number(to || from) };
+  const { plan, workouts, profile } = await readAsAthleteOrCoach(session.user, async (tx) => {
+    const plan = await tx.trainingPlan.findUnique({ where: { id: planId } });
+    if (!plan) return { plan, workouts: [], profile: null };
+    const workouts = await tx.workout.findMany({
+      where,
+      orderBy: [{ date: 'asc' }, { brickGroupId: 'asc' }, { partOrder: 'asc' }, { id: 'asc' }],
+    });
+    const profile = requestedFormat === 'pdf' ? null : await tx.athleteProfile.findUnique({
+      where: { userId: plan.userId }, select: exportThresholds,
+    });
+    return { plan, workouts, profile };
   });
-  if (workouts.length === 0)
+  if (!plan || workouts.length === 0)
     return NextResponse.json(
       { error: 'Nenhum treino para exportar' },
       { status: 404 },
     );
+  const weeksSuffix = from ? '_semana_' + from + (to && to !== from ? '_a_' + to : '') : '';
+  if (requestedFormat === 'pdf') {
+    const scope = from ? ` · Semana ${from}${to && to !== from ? ' a ' + to : ''}` : '';
+    const requiresReview = Boolean((plan.summary as { requiresCoachReview?: boolean } | null)?.requiresCoachReview);
+    return new NextResponse(buildTrainingPdf(plan.name + scope, workouts, requiresReview), {
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="plano${weeksSuffix}.pdf"`,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  }
 
   // Pace de limiar do atleta (para converter tempo->distância na corrida quando mode='km').
-  const profile = await prisma.athleteProfile.findUnique({
-    where: { userId: plan.userId },
-  });
-  const thresholdPaceSec = paceToSec(profile?.testRunPace || profile?.runPace);
+  const thresholdPaceSec = runThreshold(profile) ?? parsePaceSeconds(profile?.runPace);
 
   const zip = new JSZip();
   const used = new Set<string>();
@@ -175,7 +200,7 @@ export async function GET(req: NextRequest) {
   zip.file('COMO_IMPORTAR.txt', readme);
 
   const content = await zip.generateAsync({ type: 'nodebuffer' });
-  const fname = `plano_${modality}_${platform}${platform === 'garmin' ? '_' + format + (format === 'fit' ? '_' + mode : '') : ''}.zip`;
+  const fname = `plano_${modality}_${platform}${platform === 'garmin' ? '_' + format + (format === 'fit' ? '_' + mode : '') : ''}${weeksSuffix}.zip`;
 
   return new NextResponse(content, {
     status: 200,

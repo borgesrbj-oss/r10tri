@@ -17,8 +17,11 @@ model User {
   emailVerified DateTime?
   image         String?
   password      String?
-  role          String    @default("atleta") // atleta, coach
+  role          String    @default("atleta") // atleta, coach, admin
   authVersion   Int       @default(0)
+  blockedAt     DateTime?
+  archivedAt    DateTime?
+  mustChangePassword Boolean @default(false)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -34,6 +37,29 @@ model User {
   coachMessages CoachMessage[] @relation("AthleteCoachMessages")
   coachingLinks CoachAthlete[] @relation("CoachLinks")
   athleteLinks CoachAthlete[] @relation("AthleteLinks")
+  adminActions AdminAudit[] @relation("AdminActor")
+  accountChanges AdminAudit[] @relation("AdminTarget")
+  assessmentsEdited AthleteProfile[] @relation("AssessmentEditor")
+}
+
+model AdminAudit {
+  id        String   @id @default(cuid())
+  actorId   String
+  targetId  String
+  action    String
+  createdAt DateTime @default(now())
+  actor     User     @relation("AdminActor", fields: [actorId], references: [id])
+  target    User     @relation("AdminTarget", fields: [targetId], references: [id])
+
+  @@index([targetId, createdAt])
+}
+
+model LoginAttempt {
+  key       String @id
+  count     Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }
 
 model CoachMessage {
@@ -170,6 +196,11 @@ model AthleteProfile {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assessmentEditedAt DateTime?
+  assessmentEditorId String?
+  assessmentEditor User? @relation("AssessmentEditor", fields: [assessmentEditorId], references: [id], onDelete: SetNull)
+
+  @@index([assessmentEditorId])
 }
 
 model TargetRace {
@@ -298,6 +329,8 @@ model CoachAthlete {
   athleteId String
   status String @default("pending")
   revision Int @default(0)
+  mayGeneratePlan Boolean @default(false)
+  invitationExpiresAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   respondedAt DateTime?

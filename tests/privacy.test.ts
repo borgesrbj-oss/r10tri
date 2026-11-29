@@ -16,7 +16,8 @@ test('perfil público remove a chave e conserva os campos do atleta', () => {
 
 test('permissão de coach exige papel persistido e não lista de e-mails', () => {
   assert.equal(trustedRole('coach'), 'coach');
-  for (const role of ['admin', 'COACH', '', null, undefined]) assert.equal(trustedRole(role), 'atleta');
+  assert.equal(trustedRole('admin'), 'admin');
+  for (const role of ['ADMIN', 'COACH', '', null, undefined]) assert.equal(trustedRole(role), 'atleta');
 });
 
 test('origem para encaminhar credenciais exige configuração em produção', () => {

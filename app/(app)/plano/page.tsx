@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { PlanoClient } from './_components/plano-client';
 import { redirect } from 'next/navigation';
+import { mayGeneratePlan } from '@/lib/coach-access';
 
 export default async function PlanoPage() {
   const session = await auth();
@@ -23,6 +24,7 @@ export default async function PlanoPage() {
       workouts={JSON.parse(JSON.stringify(workouts ?? []))}
       profile={profile ? JSON.parse(JSON.stringify(publicProfile(profile))) : null}
       races={JSON.parse(JSON.stringify(races ?? []))}
+      canGenerate={await mayGeneratePlan(session.user)}
     />
   );
 }

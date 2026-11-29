@@ -2,6 +2,7 @@ import { publicProfile } from '@/lib/profile-public';
 import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
+import { mayGeneratePlan } from '@/lib/coach-access';
 import { DashboardClient } from './_components/dashboard-client';
 import { calendarDayInBrazil, currentTrainingWeek, visibleCalendarWorkouts, weeklyTrainingOverview } from '@/lib/weekly-training-overview';
 
@@ -91,6 +92,7 @@ export default async function DashboardPage() {
     upcomingRaces: JSON.parse(JSON.stringify(upcomingRaces ?? [])),
     userName: session?.user?.name ?? 'Atleta',
     isCoach: (session?.user as any)?.role === 'coach',
+    canGenerate: session?.user ? await mayGeneratePlan(session.user) : false,
     coachMessages: JSON.parse(JSON.stringify(coachMessages ?? [])),
   };
 

@@ -4,16 +4,16 @@ import { PrismaAdapter } from '@auth/prisma-adapter';
 import { prisma } from '@/lib/db';
 import { trustedRole } from '@/lib/auth-policy';
 import {
-  authenticateCredentials,
   sessionVersionMatches,
   LoginAreaMismatchError,
 } from '@/lib/auth-credentials';
+import { accountLogin, AccountLoginError } from '@/lib/account-login';
 
 class AreaSignInError extends CredentialsSignin {
   code = 'area_incorreta';
 }
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
+export const { handlers, auth: authWithAdmin, signIn, signOut } = NextAuth({
   trustHost: true,
   adapter: PrismaAdapter(prisma),
   session: { strategy: 'jwt' },
@@ -27,30 +27,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         email: { label: 'E-mail ou usuário', type: 'text' },
         password: { label: 'Senha', type: 'password' },
         expectedRole: { label: 'Área selecionada', type: 'text' },
+        newPassword: { label: 'Nova senha', type: 'password' },
       },
       async authorize(credentials) {
         let user;
         try {
-          user = await authenticateCredentials(credentials ?? {}, (lookup) =>
-            prisma.user.findMany({
-              where:
-                lookup.kind === 'email'
-                  ? { email: { equals: lookup.value, mode: 'insensitive' } }
-                  : { username: { equals: lookup.value, mode: 'insensitive' } },
-              take: 2,
-              select: {
-                id: true,
-                name: true,
-                email: true,
-                password: true,
-                role: true,
-                authVersion: true,
-              },
-            }),
-          );
+          user = await accountLogin(credentials ?? {}, true);
         } catch (error) {
           if (error instanceof LoginAreaMismatchError)
             throw new AreaSignInError();
+          if (error instanceof AccountLoginError) {
+            const failure = new CredentialsSignin();
+            failure.code = error.code;
+            throw failure;
+          }
           throw error;
         }
         if (!user) return null;
@@ -75,10 +65,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // Revoga também permissões presentes em sessões emitidas antes de uma alteração.
         const currentUser = await prisma.user.findUnique({
           where: { id: token.id },
-          select: { role: true, authVersion: true },
+          select: { role: true, authVersion: true, blockedAt: true, archivedAt: true, mustChangePassword: true },
         });
         if (
-          !currentUser ||
+          !currentUser || currentUser.blockedAt || currentUser.archivedAt || currentUser.mustChangePassword ||
           !sessionVersionMatches(token.authVersion, currentUser.authVersion)
         )
           return null;
@@ -95,3 +85,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
   },
 });
+
+export async function auth() {
+  const session = await authWithAdmin();
+  return session?.user?.role === 'admin' ? null : session;
+}

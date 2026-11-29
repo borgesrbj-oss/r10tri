@@ -214,7 +214,7 @@ function CalendarView({ workouts, onSelect }: { workouts: any[]; onSelect: (w: a
   );
 }
 
-export function PlanoClient({ plan, workouts, profile, races }: { plan: any; workouts: any[]; profile: any; races: any[] }) {
+export function PlanoClient({ plan, workouts, profile, races, canGenerate }: { plan: any; workouts: any[]; profile: any; races: any[]; canGenerate: boolean }) {
   const savedGoal = (modality: string) => profile?.modality === modality && Object.prototype.hasOwnProperty.call(TRAINING_GOALS[modality] ?? {}, profile?.trainingGoal)
     ? String(profile.trainingGoal) : '';
   type PlanOptions = { modality?: string; advanced?: boolean; goal?: string; structure?: string; startDate?: string; weeks?: number };
@@ -384,8 +384,8 @@ export function PlanoClient({ plan, workouts, profile, races }: { plan: any; wor
   </Dialog>;
 
   // Show questionnaire if assessment not done or user clicked "Refazer Avaliação"
-  if (needsAssessment || showQuestionnaire) {
-    return <><CoachQuestionnaire key={genModality} profile={{...profile,modality:genModality,runStructure:genRunStructure}} races={races} generationErrors={generationErrors} generationIssues={reviewIssues} reviewField={reviewField} onComplete={handleAssessmentComplete} />{previewDialog}</>;
+  if ((canGenerate && needsAssessment) || showQuestionnaire) {
+    return <><CoachQuestionnaire key={genModality} profile={{...profile,modality:genModality,runStructure:genRunStructure}} races={races} generationErrors={generationErrors} generationIssues={reviewIssues} reviewField={reviewField} canGenerate={canGenerate} onComplete={canGenerate ? handleAssessmentComplete : () => { setShowQuestionnaire(false); router.refresh(); }} />{previewDialog}</>;
   }
 
   // Estatísticas do plano (todos os treinos)
@@ -413,7 +413,7 @@ export function PlanoClient({ plan, workouts, profile, races }: { plan: any; wor
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <h1 className="font-display text-2xl md:text-3xl tracking-tight font-bold flex items-center gap-2"><Dumbbell className="h-7 w-7 text-primary" /> Plano de Treino</h1>
-            <p className="text-muted-foreground">{plan ? plan.name : 'Gere um plano personalizado gratuito'}</p>
+            <p className="text-muted-foreground">{plan ? plan.name : canGenerate ? 'Gere um plano personalizado gratuito' : 'Seu plano aparecerá aqui quando for publicado.'}</p>
             <p className="text-xs text-muted-foreground mt-1">Seu programa semana a semana. Toque em um treino para ver os detalhes e exportar.</p>
           </div>
           <div className="flex gap-2 flex-wrap">
@@ -423,14 +423,14 @@ export function PlanoClient({ plan, workouts, profile, races }: { plan: any; wor
             <Button variant="outline" size="sm" onClick={() => setShowQuestionnaire(true)}>
               <ClipboardEdit className="mr-1.5 h-4 w-4" /> Refazer Avaliação
             </Button>
-            {plan && (
+            {plan && canGenerate && (
               <Button variant="outline" size="sm" onClick={handleDeletePlan} className="text-destructive hover:text-destructive">
                 <Trash2 className="mr-1.5 h-4 w-4" /> Excluir Plano
               </Button>
             )}
-            <Button onClick={() => { const modality = profile?.modality ?? 'triatlo'; setGenModality(modality); setGenGoal(savedGoal(modality)); setGenStartDate(new Date().toLocaleDateString('en-CA')); setGenWeeks(races?.length > 0 ? '' : '12'); setShowGenOptions(true); }} loading={generating} size="lg">
+            {canGenerate && <Button onClick={() => { const modality = profile?.modality ?? 'triatlo'; setGenModality(modality); setGenGoal(savedGoal(modality)); setGenStartDate(new Date().toLocaleDateString('en-CA')); setGenWeeks(races?.length > 0 ? '' : '12'); setShowGenOptions(true); }} loading={generating} size="lg">
               {plan ? <><RotateCcw className="mr-2 h-4 w-4" /> Novo Plano</> : <><Sparkles className="mr-2 h-4 w-4" /> Gerar Plano</>}
-            </Button>
+            </Button>}
           </div>
         </div>
       </FadeIn>
@@ -524,7 +524,7 @@ export function PlanoClient({ plan, workouts, profile, races }: { plan: any; wor
         <Card><CardContent className="p-12 text-center text-muted-foreground">
           <Sparkles className="h-12 w-12 mx-auto mb-4 opacity-30" />
           <p className="text-lg font-medium">Nenhum plano ativo</p>
-          <p className="text-sm">Cadastre suas provas e clique em &quot;Gerar Plano&quot;</p>
+          <p className="text-sm">{canGenerate ? 'Cadastre suas provas e clique em “Gerar Plano”.' : 'Preencha sua triagem para ajudar o coach a preparar o plano.'}</p>
         </CardContent></Card>
       ) : (
         <div className="space-y-6">
@@ -644,9 +644,9 @@ export function PlanoClient({ plan, workouts, profile, races }: { plan: any; wor
                                 <Download className="h-4 w-4 text-muted-foreground" />
                               </Button>
                               {/* Excluir treino */}
-                              <Button variant="ghost" size="icon-sm" onClick={(e: any) => { e?.stopPropagation?.(); handleDeleteWorkout(w?.id); }} title="Excluir treino">
+                              {canGenerate && !w.completed && !w.coachManaged && <Button variant="ghost" size="icon-sm" onClick={(e: any) => { e?.stopPropagation?.(); handleDeleteWorkout(w?.id); }} title="Excluir treino">
                                 <Trash2 className="h-4 w-4 text-destructive" />
-                              </Button>
+                              </Button>}
                             </div>
                           </div>
                           {isExpanded && (
@@ -717,7 +717,7 @@ export function PlanoClient({ plan, workouts, profile, races }: { plan: any; wor
                   )}
                   <Button variant="outline" size="sm" onClick={() => exportWorkoutPdf(w)}><Download className="mr-1.5 h-4 w-4 text-red-500" /> PDF</Button>
                   <Button variant="outline" size="sm" onClick={() => exportWorkoutTxt(w)}><Download className="mr-1.5 h-4 w-4 text-muted-foreground" /> Exportar</Button>
-                  <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => { handleDeleteWorkout(w?.id); setSelectedWorkout(null); }}><Trash2 className="mr-1.5 h-4 w-4" /> Excluir</Button>
+                  {canGenerate && !w.completed && !w.coachManaged && <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => { handleDeleteWorkout(w?.id); setSelectedWorkout(null); }}><Trash2 className="mr-1.5 h-4 w-4" /> Excluir</Button>}
                 </div>
               </>
             );

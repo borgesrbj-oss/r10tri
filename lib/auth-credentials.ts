@@ -5,7 +5,7 @@ export type LoginLookup = { kind: 'email' | 'username'; value: string };
 export class LoginAreaMismatchError extends Error {
   constructor() {
     super(
-      'Esta conta não pertence à área selecionada. Confira se deve entrar como Coach ou Atleta.',
+      'Esta conta não pertence à área selecionada. Confira a opção correspondente ao seu cadastro.',
     );
   }
 }
@@ -16,6 +16,9 @@ export type CredentialRecord = {
   password: string | null;
   role: string;
   authVersion: number;
+  blockedAt?: Date | null;
+  archivedAt?: Date | null;
+  mustChangePassword?: boolean;
 };
 
 export function loginLookup(value: unknown): LoginLookup | null {
@@ -66,7 +69,7 @@ export async function authenticateCredentials(
   if (
     credentials.expectedRole !== undefined &&
     (typeof credentials.expectedRole !== 'string' ||
-      !['coach', 'atleta'].includes(credentials.expectedRole))
+      !['coach', 'atleta', 'admin'].includes(credentials.expectedRole))
   )
     return null;
   if (

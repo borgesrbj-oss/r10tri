@@ -37,6 +37,7 @@ test('coach gera 24 semanas e precisa revisar se a prova mudar antes da publicaÃ
   const link = { id: 'vinculo', status: 'active' };
   let draft: any;
   const tx = {
+    $queryRaw: async () => [],
     coachAthlete: {
       findUnique: async ({ where }: any) => where.coachId_athleteId.coachId === coach.id && where.coachId_athleteId.athleteId === athleteId ? link : null,
       updateMany: async () => ({ count: 1 }),
@@ -60,7 +61,7 @@ test('coach gera 24 semanas e precisa revisar se a prova mudar antes da publicaÃ
   };
   const prisma = { $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(tx) };
   const access = loadModule('coach-access.ts', { './db': { prisma } });
-  const service = loadModule('coach-service.ts', { './db': { prisma }, './coach-access': access }) as typeof import('../lib/coach-service');
+  const service = loadModule('coach-service.ts', { './db': { prisma }, './coach-access': access, './tenant-db': { assumePlanWriter: async () => {} } }) as typeof import('../lib/coach-service');
   await assert.rejects(service.generateCoachDraft({ id: 'outro-coach', role: 'coach' }, { athleteId, startDate, weeks: 24, instructions: '' }), { status: 404 });
   await assert.rejects(service.generateCoachDraft({ id: coach.id, role: 'atleta' }, { athleteId, startDate, weeks: 24, instructions: '' }), { status: 403 });
   const generated = await service.generateCoachDraft(coach, { athleteId, startDate, weeks: 24, instructions: '' });

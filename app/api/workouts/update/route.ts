@@ -4,6 +4,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { editWorkoutStructure } from '@/lib/workout-edit';
 import { BRICK_ADJUSTMENT_MESSAGE } from '@/lib/workout-adjustment';
+import { calendarEditDeniedMessage, mayGeneratePlan } from '@/lib/coach-access';
 import {
   calendarDay,
   describeStructure,
@@ -77,6 +78,8 @@ export async function POST(req: NextRequest) {
     );
   if (existing.brickGroupId)
     return Response.json({ error: BRICK_ADJUSTMENT_MESSAGE }, { status: 409 });
+  if (!(await mayGeneratePlan(session.user)))
+    return Response.json({ error: calendarEditDeniedMessage }, { status: 403 });
   const data: any = {};
   if (planId !== undefined) {
     if (planId) {

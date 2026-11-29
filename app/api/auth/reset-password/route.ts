@@ -24,9 +24,12 @@ export async function POST(request: NextRequest) {
     await prisma.$transaction(async (transaction) => {
       const record = await transaction.verificationToken.findUnique({ where: { identifier_token: { identifier, token: tokenHash } } });
       if (!record || record.expires <= new Date()) throw new InvalidReset();
+      const user = await transaction.user.findUnique({ where: { id: userId }, select: { role: true, blockedAt: true, archivedAt: true } });
+      if (!user || user.blockedAt || user.archivedAt) throw new InvalidReset();
+      if (user.role === 'admin' && password.length < 12) throw new InvalidReset();
       const consumed = await transaction.verificationToken.deleteMany({ where: { identifier, token: tokenHash, expires: { gt: new Date() } } });
       if (consumed.count !== 1) throw new InvalidReset();
-      const changed = await transaction.user.updateMany({ where: { id: userId }, data: { password: passwordHash, authVersion: { increment: 1 } } });
+      const changed = await transaction.user.updateMany({ where: { id: userId, blockedAt: null, archivedAt: null }, data: { password: passwordHash, authVersion: { increment: 1 } } });
       if (changed.count !== 1) throw new InvalidReset();
     });
   } catch (error) {
