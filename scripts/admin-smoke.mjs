@@ -66,6 +66,21 @@ try {
   assert.equal(seed().status, 0);
   assert.equal((await db.user.findUniqueOrThrow({ where: { email: coachEmail } })).id, original.id);
   assert.equal((await db.coachAthlete.findUniqueOrThrow({ where: { id: link.id } })).status, 'active');
+  const reservedEmail = 'reserva-' + tag + '@example.invalid';
+  const reserved = await db.user.create({ data: {
+    email: reservedEmail, role: 'admin', name: 'Administração Gotri (ativação pendente)', blockedAt: new Date(),
+  } });
+  const activateReserved = spawnSync(process.execPath, ['scripts/bootstrap-admin.mjs'], {
+    env: { ...process.env, ADMIN_EMAIL: reservedEmail, ADMIN_INITIAL_PASSWORD: password,
+      ADMIN_PREVIOUS_COACH_USERNAME: coachUsername, ADMIN_PREVIOUS_COACH_NEW_EMAIL: coachEmail },
+    stdio: 'ignore',
+  });
+  assert.equal(activateReserved.status, 0);
+  const activated = await db.user.findUniqueOrThrow({ where: { email: reservedEmail } });
+  assert.equal(activated.id, reserved.id);
+  assert.equal(activated.blockedAt, null);
+  assert.equal(activated.mustChangePassword, true);
+  assert.ok(await bcrypt.compare(password, activated.password));
 
   const admin = client();
   assert.match((await login(admin, email, password, 'coach')).location, /area_incorreta/);

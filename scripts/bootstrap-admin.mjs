@@ -5,6 +5,7 @@ const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
 const password = process.env.ADMIN_INITIAL_PASSWORD;
 const coachEmail = process.env.ADMIN_PREVIOUS_COACH_NEW_EMAIL?.trim().toLowerCase();
 const coachUsername = process.env.ADMIN_PREVIOUS_COACH_USERNAME?.trim().toLowerCase();
+const pendingAdminName = 'Administração Gotri (ativação pendente)';
 const validEmail = value => typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
 if (!validEmail(email) || !password || password.length < 12 || Buffer.byteLength(password, 'utf8') > 72 ||
@@ -19,12 +20,27 @@ try {
   const created = await prisma.$transaction(async tx => {
     const matches = await tx.user.findMany({
       where: { email: { equals: email, mode: 'insensitive' } },
-      select: { id: true, role: true, username: true, email: true },
+      select: { id: true, role: true, username: true, email: true, name: true },
       take: 2,
     });
     if (matches.length > 1) throw new Error('Conflito de contas');
     const owner = matches[0];
-    if (owner?.role === 'admin') return false;
+    if (owner?.role === 'admin') {
+      if (owner.name !== pendingAdminName) return false;
+      if (coachEmail) {
+        const coach = await tx.user.findFirst({
+          where: { role: 'coach', email: { equals: coachEmail, mode: 'insensitive' }, username: { equals: coachUsername, mode: 'insensitive' } },
+          select: { id: true },
+        });
+        if (!coach) throw new Error('Conta do coach não encontrada no endereço atualizado');
+      }
+      await tx.user.update({
+        where: { id: owner.id },
+        data: { name: 'Administração Gotri', password: hash, blockedAt: null, mustChangePassword: true, authVersion: { increment: 1 } },
+      });
+      await tx.verificationToken.deleteMany({ where: { identifier: 'redefinir-senha:' + owner.id } });
+      return true;
+    }
     if (owner) {
       if (owner.role !== 'coach' || !coachEmail || owner.username?.toLowerCase() !== coachUsername)
         throw new Error('A conta existente não corresponde ao coach informado');
