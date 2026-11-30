@@ -2,12 +2,19 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { defaultCalculusPermissions, measurementNames, type CalculusPermissions } from '@/lib/calculus-input';
 import { workoutProtocols } from '@/lib/calculus-tables';
 import { formatCalculusTime, runTests, type RunTest } from '@/lib/calculus-math';
+
+const subscribeToHydration = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
+function useClientReady() {
+  return useSyncExternalStore(subscribeToHydration, clientReady, serverReady);
+}
 
 const panel = 'space-y-4 rounded-xl border bg-card p-4 sm:p-6';
 const grid = 'grid gap-3 sm:grid-cols-2';
@@ -53,6 +60,7 @@ const permissionLabels: Record<keyof CalculusPermissions, string> = {
 };
 
 export function CalculusPermissionsPanel({ athleteId, permissions }: { athleteId: string; permissions?: CalculusPermissions }) {
+  const ready = useClientReady();
   const [draft, setDraft] = useState(permissions ?? defaultCalculusPermissions);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -69,22 +77,22 @@ export function CalculusPermissionsPanel({ athleteId, permissions }: { athleteId
   return <section className={panel}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-lg font-semibold">Permissões do Calculus</h2>
-      <Button variant={draft.enabled ? 'outline' : 'default'} disabled={busy} onClick={() => save({ ...draft, enabled: !draft.enabled })}>
+      <Button variant={draft.enabled ? 'outline' : 'default'} disabled={!ready || busy} onClick={() => save({ ...draft, enabled: !draft.enabled })}>
         {draft.enabled ? 'Bloquear acesso' : 'Liberar acesso'}
       </Button>
     </div>
-    <form className="space-y-3" onSubmit={event => { event.preventDefault(); void save(draft); }}>
+    <form method="post" className="space-y-3" onSubmit={event => { event.preventDefault(); void save(draft); }}>
       <div className={grid}>
         {(Object.keys(permissionLabels) as (keyof CalculusPermissions)[]).filter(key => key !== 'enabled').map(key => (
           <label key={key} className="flex min-h-9 items-center gap-2 text-sm">
-            <input type="checkbox" checked={draft[key]} disabled={busy}
+            <input type="checkbox" checked={draft[key]} disabled={!ready || busy}
               onChange={event => setDraft({ ...draft, [key]: event.currentTarget.checked })} />
             {permissionLabels[key]}
           </label>
         ))}
       </div>
       <p className="text-sm text-muted-foreground">Treinos publicados continuam disponíveis no calendário. A publicação no calendário é feita pelo coach.</p>
-      <Button type="submit" variant="secondary" disabled={busy}>Salvar permissões</Button>
+      <Button type="submit" variant="secondary" disabled={!ready || busy}>Salvar permissões</Button>
       {message && <p role={failed ? 'alert' : 'status'} className={failed ? 'text-destructive' : 'text-muted-foreground'}>{message}</p>}
     </form>
   </section>;
@@ -183,6 +191,7 @@ function AssessmentResult({ row }: { row: Evaluation }) {
 }
 
 export function CalculusDashboard({ athleteId, data }: { athleteId: string; data: DashboardData }) {
+  const ready = useClientReady();
   const { coach, permissions, profile, history } = data;
   const allowed = (key: keyof CalculusPermissions) => coach || permissions[key];
   const router = useRouter();
@@ -267,7 +276,7 @@ export function CalculusDashboard({ athleteId, data }: { athleteId: string; data
     {coach && <CalculusPermissionsPanel athleteId={athleteId} permissions={permissions} />}
     {allowed('tests') && <section className={panel}>
       <h2 className="text-lg font-semibold">Avaliações e testes</h2>
-      <form className="space-y-3" onSubmit={evaluate}>
+      <form method="post" className="space-y-3" onSubmit={evaluate}>
         <div className={grid}>
           <Field name="Tipo"><select className={select} value={kind} onChange={event => { setKind(event.target.value as Evaluation['kind']); setCurrent(null); }}>
             {Object.entries(evaluationLabels).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
@@ -303,7 +312,7 @@ export function CalculusDashboard({ athleteId, data }: { athleteId: string; data
           </>}
         </div>
         {kind === 'run' && <p className="text-sm text-muted-foreground">{'seconds' in protocol ? 'Informe a distância total percorrida dentro do tempo fixo.' : 'Informe o tempo total do percurso medido.'}</p>}
-        <Button type="submit" disabled={Boolean(busy)}>Calcular e registrar</Button>
+        <Button type="submit" disabled={!ready || Boolean(busy)}>Calcular e registrar</Button>
         {message('assessment')}
       </form>
       {current && <AssessmentResult row={current} />}
@@ -318,7 +327,7 @@ export function CalculusDashboard({ athleteId, data }: { athleteId: string; data
     </section>}
     {allowed('simulations') && <section className={panel}>
       <h2 className="text-lg font-semibold">Simular desempenho</h2>
-      <form className="space-y-3" onSubmit={event => {
+      <form method="post" className="space-y-3" onSubmit={event => {
         event.preventDefault(); const form = new FormData(event.currentTarget);
         void task('simulate', async () => setEstimates(await mutate<Simulation>(athleteId, 'simulate', {
           km: numeric(form, 'distance'), seconds: duration(form.get('time')), sex: form.get('sex'),
@@ -331,7 +340,7 @@ export function CalculusDashboard({ athleteId, data }: { athleteId: string; data
             <option value="">Selecione</option><option value="masculino">Masculina</option><option value="feminino">Feminina</option>
           </select></Field>
         </div>
-        <Button type="submit" variant="secondary" disabled={Boolean(busy)}>Simular</Button>
+        <Button type="submit" variant="secondary" disabled={!ready || Boolean(busy)}>Simular</Button>
         {message('simulate')}
       </form>
       {estimates && <div className="space-y-3">
@@ -348,7 +357,7 @@ export function CalculusDashboard({ athleteId, data }: { athleteId: string; data
     {(allowed('plans') || allowed('suggestions')) && <section className={panel}>
       <h2 className="text-lg font-semibold">Prescrição e periodização</h2>
       {coach && <p className="text-sm text-muted-foreground">Calculus usa o teste de corrida como referência. O motor estruturado do Gotri e a prescrição manual estão disponíveis na ficha do atleta.</p>}
-      {planRefs.length ? <form className="space-y-4" onSubmit={plan}>
+      {planRefs.length ? <form method="post" className="space-y-4" onSubmit={plan}>
         <div className={grid}>
           <Field name="Teste de referência"><select className={select} name="assessment" required>
             {planRefs.map(row => <option value={row.id} key={row.id}>{shortDate(row.testedOn)}{row.results?.vdot != null ? ' · VDOT ' + row.results.vdot.toFixed(1) : ''}</option>)}
@@ -393,8 +402,8 @@ export function CalculusDashboard({ athleteId, data }: { athleteId: string; data
           </div>
         </details>}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" name="intent" value="preview" variant="secondary" disabled={Boolean(busy)}>Calcular prévia</Button>
-          {(coach || !permissions.approvePublication) && <Button type="submit" name="intent" value="save" disabled={Boolean(busy)}>{coach ? 'Salvar rascunho no coach' : 'Enviar ao coach'}</Button>}
+          <Button type="submit" name="intent" value="preview" variant="secondary" disabled={!ready || Boolean(busy)}>Calcular prévia</Button>
+          {(coach || !permissions.approvePublication) && <Button type="submit" name="intent" value="save" disabled={!ready || Boolean(busy)}>{coach ? 'Salvar rascunho no coach' : 'Enviar ao coach'}</Button>}
         </div>
         {message('plan')}
       </form> : <p className="text-sm text-muted-foreground">Registre um teste de corrida para usar como referência.</p>}
@@ -429,7 +438,7 @@ export function CalculusDashboard({ athleteId, data }: { athleteId: string; data
         <summary>{shortDate(row.testedOn)} · {evaluationLabels[row.kind]}</summary>
         <p className="my-2 text-xs text-muted-foreground">{row.authorId === athleteId ? 'Registrado pelo atleta' : 'Registrado pelo coach'} · {row.version}</p>
         <AssessmentResult row={row} />
-        {coach && row.results.zones && !row.results.implausible && !row.results.extrapolated && <Button variant="secondary" disabled={Boolean(busy)}
+        {coach && row.results.zones && !row.results.implausible && !row.results.extrapolated && <Button variant="secondary" disabled={!ready || Boolean(busy)}
           onClick={() => void task('zones', async () => {
             await mutate(athleteId, 'approve-zones', row.id);
             setStatus({ section: 'zones', message: 'Zonas aprovadas no perfil do atleta.', error: false }); router.refresh();
