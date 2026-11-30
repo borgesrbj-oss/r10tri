@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/card';
 import { BrandLogo } from '@/components/brand-logo';
 import { ThemePreference } from '@/components/theme-preference';
+import { ADMIN_MIN_PASSWORD_LENGTH } from '@/lib/admin-password-policy.mjs';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -46,7 +47,7 @@ export default function LoginPage() {
         setChangePassword(true);
         setError('Defina uma nova senha antes de concluir o primeiro acesso.');
       } else if (res?.code === 'nova_senha_invalida') {
-        setError('Use uma senha diferente da inicial, com pelo menos 12 caracteres e até 72 bytes.');
+        setError(`Use uma senha diferente da inicial, com pelo menos ${ADMIN_MIN_PASSWORD_LENGTH} caracteres e até 72 bytes.`);
       } else if (res?.code === 'conta_bloqueada') {
         setError('Conta bloqueada. Procure a administração do Gotri.');
       } else if (res?.code === 'limite_tentativas') {
@@ -211,7 +212,7 @@ export default function LoginPage() {
             {changePassword && (
               <div className="space-y-2">
                 <Label htmlFor="new-password">Nova senha</Label>
-                <Input id="new-password" name="newPassword" type="password" autoComplete="new-password" minLength={12} className="text-base" required />
+                <Input id="new-password" name="newPassword" type="password" autoComplete="new-password" minLength={ADMIN_MIN_PASSWORD_LENGTH} className="text-base" required />
               </div>
             )}
             <Button type="submit" className="w-full" loading={loading}>

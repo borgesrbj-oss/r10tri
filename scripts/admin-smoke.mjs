@@ -49,7 +49,7 @@ const coachEmail = 'coach-' + tag + '@example.invalid';
 const athleteEmail = 'atleta-' + tag + '@example.invalid';
 const coachUsername = 'r10-' + tag;
 const password = randomBytes(24).toString('base64url');
-const newPassword = randomBytes(24).toString('base64url');
+const newPassword = randomBytes(6).toString('base64url');
 try {
   const original = await db.user.create({ data: {
     email, username: coachUsername, password: await bcrypt.hash(password, 12), role: 'coach',
@@ -86,6 +86,7 @@ try {
   assert.match((await login(admin, email, password, 'coach')).location, /area_incorreta/);
   assert.match((await login(admin, email, password, 'admin')).location, /troca_obrigatoria/);
   assert.equal((await admin('/api/admin/coaches', { body: { action: 'block', id: original.id } })).status, 403);
+  assert.match((await login(admin, email, password, 'admin', newPassword.slice(0, 7))).location, /nova_senha_invalida/);
   assert.doesNotMatch((await login(admin, email, password, 'admin', newPassword)).location, /error=/);
   assert.equal((await admin('/api/auth/session')).data.user.role, 'admin');
   assert.equal((await admin('/entrada')).location, '/admin');

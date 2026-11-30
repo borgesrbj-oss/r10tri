@@ -40,9 +40,9 @@ export function normalizedEmail(value: unknown): string | null {
   return parsed?.kind === 'email' ? parsed.value : null;
 }
 
-export function newPasswordError(value: unknown): string | null {
-  if (typeof value !== 'string' || value.length < 6)
-    return 'A senha deve ter pelo menos 6 caracteres.';
+export function newPasswordError(value: unknown, minimum = 6): string | null {
+  if (typeof value !== 'string' || value.length < minimum)
+    return `A senha deve ter pelo menos ${minimum} caracteres.`;
   if (Buffer.byteLength(value, 'utf8') > 72)
     return 'A senha deve ter no máximo 72 bytes. Caracteres acentuados podem ocupar mais de um byte.';
   return null;

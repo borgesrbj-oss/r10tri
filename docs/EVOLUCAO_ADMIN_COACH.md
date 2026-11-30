@@ -12,7 +12,7 @@
 ## Primeiro acesso do Admin
 
 1. Aplique as migrações com `npm run db:migrate` depois de preparar um backup restaurável do banco de destino.
-2. Defina `ADMIN_EMAIL` e `ADMIN_INITIAL_PASSWORD` no ambiente privado do comando de inicialização. A senha inicial precisa ter pelo menos 12 caracteres e até 72 bytes. Se o e-mail pertencer ao coach que está sendo transferido, defina também `ADMIN_PREVIOUS_COACH_USERNAME` e `ADMIN_PREVIOUS_COACH_NEW_EMAIL`.
+2. Defina `ADMIN_EMAIL` e `ADMIN_INITIAL_PASSWORD` no ambiente privado do comando de inicialização. A senha do Admin precisa ter pelo menos 8 caracteres e até 72 bytes. Se o e-mail pertencer ao coach que está sendo transferido, defina também `ADMIN_PREVIOUS_COACH_USERNAME` e `ADMIN_PREVIOUS_COACH_NEW_EMAIL`.
 3. Execute `npm run db:bootstrap-admin` uma vez no mesmo ambiente do banco. O script confere o identificador do coach e se o novo endereço está disponível. A transferência, a revogação das sessões e a criação do Admin acontecem na mesma transação. Se o endereço já foi reservado para uma conta Admin pendente após a troca do coach, o comando ativa essa mesma conta e exige a troca da senha inicial. Executá-lo novamente preserva as credenciais de um Admin já ativado.
 4. Entre pela opção **Admin** e escolha uma nova senha. O serviço grava somente o hash bcrypt. Retire a senha inicial e as variáveis de transferência do ambiente após a criação.
 

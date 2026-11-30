@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { prisma } from './db';
 import { authenticateCredentials, newPasswordError } from './auth-credentials';
+import { ADMIN_MIN_PASSWORD_LENGTH } from './admin-password-policy.mjs';
 
 export class AccountLoginError extends Error {
   constructor(public code: 'limite_tentativas' | 'conta_bloqueada' | 'troca_obrigatoria' | 'nova_senha_invalida') {
@@ -46,7 +47,7 @@ export async function accountLogin(
   if (user.mustChangePassword) {
     if (!changeInitialPassword || !credentials.newPassword) throw new AccountLoginError('troca_obrigatoria');
     const next = credentials.newPassword;
-    if (typeof next !== 'string' || next.length < 12 || newPasswordError(next) || await bcrypt.compare(next, user.password!))
+    if (typeof next !== 'string' || newPasswordError(next, ADMIN_MIN_PASSWORD_LENGTH) || await bcrypt.compare(next, user.password!))
       throw new AccountLoginError('nova_senha_invalida');
     const password = await bcrypt.hash(next, 12);
     const updated = await prisma.user.updateMany({

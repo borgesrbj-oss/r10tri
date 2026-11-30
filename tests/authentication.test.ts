@@ -11,6 +11,7 @@ import bcrypt from 'bcryptjs';
 import * as credentials from '../lib/auth-credentials';
 import * as resets from '../lib/password-reset';
 import { sendPasswordResetEmail, smtpConfiguration } from '../lib/auth-mail';
+import { ADMIN_MIN_PASSWORD_LENGTH } from '../lib/admin-password-policy.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const nativeRequire = createRequire(import.meta.url);
@@ -28,6 +29,7 @@ function handler(file: string, prisma: any, { mailReady = true, sendMail = async
     'next/server': { NextResponse: { json: (body: unknown, options?: ResponseInit) => Response.json(body, options) } },
     '@/lib/db': { prisma },
     '@/lib/auth-credentials': credentials,
+    '@/lib/admin-password-policy.mjs': { ADMIN_MIN_PASSWORD_LENGTH },
     '@/lib/password-reset': resets,
     '@/lib/auth-policy': { configuredAppOrigin: () => 'https://app.example' },
     '@/lib/auth-mail': { recoveryMailConfigured: () => mailReady, sendPasswordResetEmail: sendMail },
@@ -45,7 +47,7 @@ function request(body: unknown) {
 }
 
 function recoveryDatabase() {
-  const user = { id: 'atleta-temporario', email: 'atleta@example.invalid', username: 'atleta-temporario', authVersion: 0, password: secret() };
+  const user = { id: 'atleta-temporario', email: 'atleta@example.invalid', username: 'atleta-temporario', role: 'atleta', authVersion: 0, password: secret() };
   let records: Array<{ identifier: string; token: string; expires: Date }> = [];
   let queue: Promise<unknown> = Promise.resolve();
   const prisma: any = {
@@ -227,6 +229,22 @@ test('dois usos concorrentes de um token mudam a senha apenas uma vez', async ()
   const responses = await Promise.all([route.POST(request({ userId: db.user.id, token: reset.token, password: secret() })), route.POST(request({ userId: db.user.id, token: reset.token, password: secret() }))]);
   assert.deepEqual(responses.map(response => response.status).sort(), [200, 400]);
   assert.equal(db.user.authVersion, 1);
+});
+
+test('Admin pode redefinir com oito caracteres e conserva o token ao tentar com sete', async () => {
+  const db = recoveryDatabase();
+  db.user.role = 'admin';
+  const reset = resets.createPasswordReset(db.user.id);
+  db.add(reset.record);
+  const route = handler('app/api/auth/reset-password/route.ts', db.prisma);
+  const password = randomBytes(6).toString('base64url');
+  const body = { userId: db.user.id, token: reset.token };
+  const short = await route.POST(request({ ...body, password: password.slice(0, 7) }));
+  assert.equal(short.status, 400);
+  assert.match((await short.json()).error, /8 caracteres/);
+  assert.equal(db.records().length, 1);
+  assert.equal((await route.POST(request({ ...body, password }))).status, 200);
+  assert.equal(await bcrypt.compare(password, db.user.password), true);
 });
 
 test('área selecionada restringe o login ao papel real sem criar outro perfil', async () => {

@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { ADMIN_MIN_PASSWORD_LENGTH } from '../lib/admin-password-policy.mjs';
 
 const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
 const password = process.env.ADMIN_INITIAL_PASSWORD;
@@ -8,7 +9,7 @@ const coachUsername = process.env.ADMIN_PREVIOUS_COACH_USERNAME?.trim().toLowerC
 const pendingAdminName = 'Administração Gotri (ativação pendente)';
 const validEmail = value => typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
-if (!validEmail(email) || !password || password.length < 12 || Buffer.byteLength(password, 'utf8') > 72 ||
+if (!validEmail(email) || !password || password.length < ADMIN_MIN_PASSWORD_LENGTH || Buffer.byteLength(password, 'utf8') > 72 ||
     Boolean(coachEmail) !== Boolean(coachUsername) || (coachEmail && (!validEmail(coachEmail) || coachEmail === email))) {
   console.error('Configure o e-mail do Admin, a senha inicial e, se houver transferência, os dados do coach.');
   process.exit(1);
