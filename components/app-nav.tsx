@@ -20,6 +20,7 @@ import {
   LogOut,
   Settings,
   Mail,
+  Calculator,
 } from 'lucide-react';
 import { BrandLogo } from './brand-logo';
 import { ThemePreference } from './theme-preference';
@@ -32,6 +33,7 @@ const primary = [
   { href: '/perfil', label: 'Perfil', icon: UserRound },
 ];
 const secondary = [
+  { href: '/calculus', label: 'Calculus', icon: Calculator },
   { href: '/provas', label: 'Competições', icon: Flag },
   { href: '/planilha', label: 'Planilha e exportações', icon: Table },
   { href: '/configurar-treino', label: 'Disponibilidade', icon: Settings },

@@ -1,4 +1,5 @@
 'use client';
+import { CalculusPermissionsPanel } from './calculus-dashboard';
 import {DailyTimeLimit} from '@/components/daily-time-limit';
 import {PlanningAudit} from '@/components/planning-audit';
 import {workoutPrescription} from '@/lib/training-prescription';
@@ -242,17 +243,17 @@ function Blocks({
     </div>
   );
 }
-export function CoachAthleteEditor({ data }: { data: any }) {
+export function CoachAthleteEditor({ data, initialDraftId }: { data: any; initialDraftId?: string }) {
   const router = useRouter();
   const [reviewIssues,setReviewIssues]=useState<AssessmentIssue[]>([]);
   const {scope,focusField}=useAssessmentReview(reviewIssues);
-  const [view, setView] = useState('calendario'),
+  const [view, setView] = useState(initialDraftId ? 'revisao' : 'calendario'),
     [spec, setSpec] = useState<any>(initial),
     [duplicate, setDuplicate] = useState(false),
     [changeKey, setChangeKey] = useState(''),
-    [draftId, setDraftId] = useState(data.drafts[0]?.id || ''),
+    [draftId, setDraftId] = useState(initialDraftId || data.drafts[0]?.id || ''),
     [instructions, setInstructions] = useState(
-      data.drafts[0]?.instructions || '',
+      (initialDraftId ? data.drafts.find((item: { id: string }) => item.id === initialDraftId)?.instructions : data.drafts[0]?.instructions) || '',
     ),
     [message, setMessage] = useState(''),
     [failed, setFailed] = useState(false),
@@ -417,6 +418,9 @@ export function CoachAthleteEditor({ data }: { data: any }) {
           {data.athlete.email} · vínculo ativo
         </p>
         <div className="flex flex-wrap gap-3">
+          <Link className={button} href={{ pathname: '/calculus', query: { atleta: data.athlete.id } }}>
+            Calculus e permissões
+          </Link>
           <button
             className={view === 'calendario' ? primary : button}
             onClick={() => setView('calendario')}
@@ -478,6 +482,7 @@ export function CoachAthleteEditor({ data }: { data: any }) {
         />
         Autorizar este atleta a gerar o próprio plano
       </label>
+      {view === 'perfil' && <CalculusPermissionsPanel athleteId={data.athlete.id} permissions={data.calculusPermissions} />}
       {view === 'perfil' && (
         <section className="rounded-xl border bg-card p-5 space-y-4">
           <h2 className="text-xl font-semibold">
@@ -1242,7 +1247,7 @@ export function CoachAthleteEditor({ data }: { data: any }) {
               {data.drafts.map((d: any) => (
                 <option key={d.id} value={d.id}>
                   {new Date(d.updatedAt).toLocaleString('pt-BR')} · revisão{' '}
-                  {d.revision}
+                  {d.revision}{d.payload?.calculus ? ' · Calculus' : ''}
                 </option>
               ))}
             </select>

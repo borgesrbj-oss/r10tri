@@ -41,6 +41,7 @@ export interface TrainingDistribution {
 
 export interface WorkoutStructure {
   origin?: 'coach';
+  method?: { source: 'calculus' | 'app-estruturado' | 'coach-manual'; version?: string; protocol?: string };
   transition?: 'T1' | 'T2';
   swimTechnique?: 'crawlAlignment';
   /** Km são a prescrição; segundos continuam como estimativa para planejar carga. */
@@ -112,6 +113,7 @@ export interface TrainingProfile {
   testFTP20min?: number | string | null;
   testFTPEstimated?: number | string | null;
   runThresholdPace?: string | null;
+  calculusOfficialZones?: unknown;
   testRunPace?: string | null;
   runPace?: string | null;
   testRun3km?: string | null;

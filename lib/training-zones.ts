@@ -110,6 +110,14 @@ export function targetForZone(profile: TrainingProfile | null, modality: Trainin
       const high = Math.max(low, Math.min(zone === 'Z5' ? Math.floor(heartRate * hi) : Math.ceil(heartRate * hi) - 1, max ?? 250));
       return { basis: 'threshold_hr', unit: 'bpm', low, high, source: 'FC de limiar funcional informada; cinco faixas operacionais do Gotri, sem equivalência literal às sete zonas Friel. Piso Z1 de 50% e teto Z5 de 105% são limites operacionais do app. FC responde com atraso em intervalos curtos; revisar com treinador.', text: `${low}–${high} bpm` };
     }
+    const approved = profile?.calculusOfficialZones as { zones?: { zone: string; paceFast: number; paceSlow: number }[] } | null;
+    const band = Array.isArray(approved?.zones) ? approved.zones.find(entry => entry.zone === zone) : null;
+    if (band && Number.isFinite(band.paceFast) && Number.isFinite(band.paceSlow) && band.paceFast > 0 &&
+        band.paceSlow >= band.paceFast && band.paceSlow <= 3600) {
+      const low = Math.round(band.paceFast), high = Math.round(band.paceSlow);
+      return { basis: 'run_threshold', unit: 's/km', low, high, source: 'Zonas de corrida aprovadas no Calculus.',
+        text: formatPaceSeconds(low) + '–' + formatPaceSeconds(high) + '/km' };
+    }
     const threshold = runThreshold(profile);
     if (threshold) {
       const [lo, hi] = RUN[zone];

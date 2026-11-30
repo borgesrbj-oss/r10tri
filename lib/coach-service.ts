@@ -1,3 +1,8 @@
+import { calculusAccess, permissionsFor } from './calculus-service';
+import { calculusPlanRequest } from './calculus-input';
+import { calculusVersion, paceZones, type ReferenceSex } from './calculus-math';
+import { generateCalculusPlan, generateCalculusSession } from './calculus-plan';
+import { hasReportedCondition } from './assessment-review';
 import {preparationIssues} from './training-audit';
 import { assessmentIssue } from './assessment-review';
 import { buildWaLink } from './wa';
@@ -205,6 +210,7 @@ export async function inviteAthlete(actor: Actor, input: unknown) {
         status: 'pending',
         invitationExpiresAt: expiresAt,
         mayGeneratePlan: false,
+        calculusPermissions: Prisma.DbNull,
         respondedAt: null,
         revision: { increment: 1 },
       },
@@ -399,7 +405,7 @@ export async function upsertSession(actor: Actor, input: unknown) {
       if (!original) throw new CoachError('Sessão não encontrada.', 404);
     }
     const prior = !b.duplicate ? changedDraft ?? original : null;
-    const priorStructure = prior?.brickGroupId ? readWorkoutStructure(prior.structure) : null;
+    const priorStructure = prior ? readWorkoutStructure(prior.structure) : null;
     let compiled: DraftChange[];
     try {
       if (prior && priorStructure && isBrickTransition(prior, priorStructure)) {
@@ -414,7 +420,16 @@ export async function upsertSession(actor: Actor, input: unknown) {
           duration: Math.ceil(block.seconds / 60), phase: b.session.phase, targetZone: null, paused: false, structure,
           description: b.session.notes && b.session.notes !== prior.description ? description + '\n\nOrientação do coach: ' + b.session.notes : description,
         }];
-      } else compiled = compileSession(b.session, profile);
+      } else {
+        const ref = priorStructure?.method?.source === 'calculus' ? priorStructure.thresholdReference?.value : undefined;
+        const workingProfile = ref ? { ...profile, calculusOfficialZones: { zones: paceZones(3600 / ref) } } : profile;
+        compiled = compileSession(b.session, workingProfile);
+        if (ref && compiled.length === 1 && compiled[0].modality === 'corrida') {
+          const structure = compiled[0].structure as import('./training-types').WorkoutStructure;
+          structure.method = priorStructure?.method;
+          structure.thresholdReference = priorStructure?.thresholdReference;
+        }
+      }
     } catch (e) {
       throw new CoachError((e as Error).message, 422);
     }
@@ -708,6 +723,22 @@ export async function publishDraft(actor: Actor, input: unknown) {
       throw new CoachError('Rascunho sem alterações.', 422);
     if (hasIncompleteDraftBrick(workouts, payload))
       throw new CoachError('Revise o brick. O pedal e a corrida precisam permanecer juntos, na ordem e no mesmo dia.', 422);
+    if (payload.calculus) {
+      const kept = payload.changes.filter(change => !change.paused && readWorkoutStructure(change.structure)?.method?.source === 'calculus');
+      const safety = calculusSafetyIssues(profile, kept.map(change => ({
+        date: change.date, duration: change.duration, weekNumber: change.weekNumber ?? 1,
+        race: readWorkoutStructure(change.structure)?.method?.protocol === 'PROVA',
+      })));
+      if (safety.length) throw new CoachError(safety.join(' '), 422);
+      const cancelled = new Set(payload.changes.filter(change => change.paused).map(change => change.id));
+      if (kept.some(change => workouts.some(current =>
+        current.id !== change.id && !cancelled.has(current.id) && !current.paused &&
+        current.modality === 'corrida' && current.date.toISOString().slice(0, 10) === change.date))) {
+        throw new CoachError('Há corridas já registradas nas mesmas datas. Na revisão, mova as propostas ou cancele explicitamente as sessões futuras que serão substituídas.', 409);
+      }
+      const keepDates = kept.map(change => change.date);
+      if (new Set(keepDates).size !== keepDates.length) throw new CoachError('Revise duas corridas Calculus na mesma data antes de publicar.', 409);
+    }
     const snapshots = [];
     for (const c of orderedDraftChanges(payload.changes)) {
       future(c.date);
@@ -929,6 +960,7 @@ export async function coachAthleteData(actor: Actor, athleteId: string) {
     return {
       athlete: user,
       mayGeneratePlan: link.mayGeneratePlan,
+      calculusPermissions: permissionsFor(link.calculusPermissions),
       assessmentEdit: profile?.assessmentEditedAt && assessmentEditor
         ? { at: profile.assessmentEditedAt, name: assessmentEditor.name, role: assessmentEditor.role }
         : null,
@@ -1104,3 +1136,83 @@ export async function coachMessage(actor: Actor, input: unknown) {
 }
 
 export async function saveDraftNotes(actor:Actor,input:unknown){const b=z.object({athleteId:identity,draftId:identity,revision:z.number().int().positive(),instructions:z.string().max(10000)}).parse(input);return prisma.$transaction(async tx=>{const {draft}=await loadDraft(tx,actor,b.athleteId,b.draftId,b.revision);return tx.coachDraft.update({where:{id:draft.id},data:{instructions:b.instructions,revision:{increment:1}}});},serial);}
+
+function calculusSafetyIssues(profile: { currentInjuries?: string | null; medicalConditions?: string | null; weeklyHours?: number | null; dailyMinutes?: unknown } | null,
+  workouts: { date: string; weekNumber: number; duration: number; race: boolean }[]) {
+  const issues: string[] = [];
+  if (hasReportedCondition(profile?.currentInjuries) || hasReportedCondition(profile?.medicalConditions)) {
+    issues.push('A triagem indica uma lesão atual ou condição de saúde. A prescrição Calculus precisa de revisão profissional.');
+  }
+  const weekly = new Map<number, number>();
+  const daily = profile?.dailyMinutes as Record<string, number> | null;
+  const weekdays = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];
+  for (const row of workouts) {
+    if (row.race) continue;
+    weekly.set(row.weekNumber, (weekly.get(row.weekNumber) ?? 0) + row.duration);
+    const day = new Date(row.date + 'T12:00:00Z').getUTCDay();
+    if (typeof daily?.[weekdays[day]] === 'number' && row.duration > daily[weekdays[day]]) {
+      issues.push('A sessão de ' + row.date + ' ultrapassa o limite diário da triagem.');
+    }
+  }
+  const cap = profile?.weeklyHours;
+  if (cap && [...weekly.values()].some(minutes => minutes > cap * 60)) issues.push('O plano ultrapassa o limite semanal da triagem.');
+  return issues;
+}
+
+export async function planWithCalculus(actor: Actor, athleteId: string, input: unknown) {
+  const request = calculusPlanRequest.parse(input);
+  future(request.startDate);
+  return prisma.$transaction(async tx => {
+    if (request.save) {
+      if (actor.role === 'coach') await activeLink(tx, actor, athleteId);
+      else if (actor.id !== athleteId || actor.role !== 'atleta') throw new CoachError('Atleta não encontrado.', 404);
+      await lockAthleteCalendar(tx, athleteId);
+    }
+    const access = await calculusAccess(tx, actor, athleteId, request.save);
+    if (!access.coach && (!access.permissions.enabled || !(request.single ? access.permissions.suggestions : access.permissions.plans))) {
+      throw new CoachError('O coach precisa liberar esta modalidade de geração.');
+    }
+    if (!access.coach && request.save && access.permissions.approvePublication) {
+      throw new CoachError('O coach precisa preparar o rascunho para publicação.');
+    }
+    const assessment = await tx.calculusAssessment.findFirst({ where: { id: request.assessmentId, athleteId, kind: 'run' } });
+    if (!assessment || assessment.version !== calculusVersion) throw new CoachError('Selecione um teste de corrida desta versão do Calculus.', 422);
+    const results = assessment.results as { vdot: number; extrapolated?: boolean };
+    const { sex } = assessment.inputs as { sex: ReferenceSex };
+    const parameters = { ...request, sex, vdot: results.vdot,
+      distanceOverrides: request.single ? undefined : request.distanceOverrides,
+      phaseOverrides: Object.fromEntries(Object.entries(request.phaseOverrides ?? {}).map(([week, phase]) => [Number(week), phase])) };
+    const plan = generateCalculusPlan(parameters);
+    const workouts = request.single ? request.protocol && request.singleKm !== undefined
+      ? [generateCalculusSession(parameters, request.protocol, request.singleKm)] : plan.workouts.slice(0, 1) : plan.workouts;
+    if (!workouts.length) throw new CoachError('Nenhuma sessão coube nos dias informados.', 422);
+    const profile = await tx.athleteProfile.findUnique({ where: { userId: athleteId } });
+    const warnings = [...new Set([
+      ...calculusSafetyIssues(profile, workouts.map(w => ({ ...w, race: w.structure.method?.protocol === 'PROVA' }))),
+      ...(results.extrapolated ? ['O resultado está fora da faixa de referência do teste para prescrição automática.'] : []),
+      ...(!request.single ? plan.warnings : []),
+    ])];
+    if (request.save) {
+      if (warnings.length) throw new CoachError(warnings.join(' '), 422);
+      const changes: DraftChange[] = workouts.map(workout => ({ ...workout, key: randomUUID(), paused: false }));
+      const payload: DraftPayload = { baseProfileAt: profile?.updatedAt.toISOString() ?? null, changes,
+        calculus: { assessmentId: assessment.id, version: calculusVersion } };
+      if (access.coach) {
+        const draft = await saveDraft(tx, actor, athleteId, payload, '');
+        return { draftId: draft.id };
+      }
+      const links = await tx.coachAthlete.findMany({
+        where: { athleteId, status: 'active', coach: { role: 'coach', blockedAt: null, archivedAt: null } },
+        select: { id: true },
+      });
+      if (links.length !== 1) throw new CoachError('A ficha tem mais de um coach. Peça ao responsável para revisar a proposta.', 409);
+      const draft = await tx.coachDraft.create({ data: { linkId: links[0].id, payload: json(payload) } });
+      await audit(tx, links[0].id, actor.id, 'calculus.plan.requested', { draftId: draft.id, assessmentId: assessment.id });
+      return { submitted: true };
+    }
+    const visibleWorkouts = access.coach || access.permissions.zones ? workouts : workouts.map(w => ({
+      date: w.date, title: w.title, duration: w.duration, weekNumber: w.weekNumber,
+    }));
+    return { workouts: visibleWorkouts, weeks: request.single ? [] : plan.weeks, initialKm: plan.initialKm, level: plan.level, warnings };
+  }, serial);
+}
