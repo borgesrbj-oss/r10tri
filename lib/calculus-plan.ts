@@ -177,31 +177,38 @@ function plannedSession(code: string, date: string, week: number, phase: Trainin
   const title = code === 'PROVA' ? 'Prova-alvo' : technique[code]?.name ?? (code.startsWith('RP') ? 'Ritmo de prova · ' + code.slice(2) + ' km' : type === 5 ? replaceLong ? 'Rodagem' : code === 'L02' ? 'Longão leve' : 'Longão'
     : type === 3 ? 'Rodagem regenerativa' : variant.startsWith('Progressivo') ? 'Corrida progressiva'
       : category === 'Força' ? 'Repetições em subida' : category === 'Rodagem' ? 'Rodagem' : category);
-  function add(km: number, zone: TrainingZone, kind: TrainingStep['kind'], label: string, exactSeconds?: number, specificKph?: number) {
+  function paceBand(band: string) {
+    const [first, last = first] = band.match(/Z[1-5]/g) ?? ['Z2'];
+    const low = zones[Number(first[1]) - 1];
+    const high = zones[Number(last[1]) - 1];
+    const min = band === 'Z2 alta' ? (low.speedLow + low.speedHigh) / 2 : low.speedLow;
+    const max = band === 'Z4-Z5' ? referenceKph * 1.03 : high.speedHigh;
+    const midpoint = band === 'Z4-Z5' ? referenceKph : band === 'Z5' ? referenceKph * 1.03 : (min + max) / 2;
+    return { min, max, midpoint };
+  }
+  function add(km: number, zone: TrainingZone, kind: TrainingStep['kind'], label: string, exactSeconds?: number, specificKph?: number, band = zone as string) {
     if (km <= 0 || (exactSeconds !== undefined && exactSeconds <= 0)) return;
-    const z = zones[Number(zone[1]) - 1];
-    const highZ2 = code === 'R06' && kind === 'principal';
-    const minimumKph = highZ2 ? (z.speedLow + z.speedHigh) / 2 : z.speedLow;
-    const fast = specificKph ? 3600 / specificKph : z.paceFast;
-    const slow = specificKph ? fast : 3600 / minimumKph;
-    const midpointKph = specificKph ?? (minimumKph + z.speedHigh) / 2;
-    const movement = !specificKph && z.speedHigh < floorKph && Number(zone[1]) <= 3 ? 'Caminhada · ' : '';
+    const range = paceBand(band);
+    const fast = 3600 / (specificKph ?? range.max);
+    const slow = 3600 / (specificKph ?? range.min);
+    const movement = !specificKph && range.max < floorKph && Number(zone[1]) <= 3 ? 'Caminhada · ' : '';
     steps.push({
       kind, label: movement + label, zone, rest: kind === 'recuperacao' ? 'ativo' : null,
-      durationSeconds: Math.max(1, Math.round(exactSeconds ?? 3600 * km / midpointKph)),
+      durationSeconds: Math.max(1, Math.round(exactSeconds ?? 3600 * km / (specificKph ?? range.midpoint))),
       distanceMeters: Math.max(1, Math.round(km * 1000)),
       target: { basis: 'run_threshold', unit: 's/km', low: fast, high: slow,
         text: formatCalculusTime(fast) + '–' + formatCalculusTime(slow) + ' min/km', source: 'Calculus · ' + (specificKph ? 'piso operacional' : 'referência VDOT') },
     });
   }
-  const kilometersAt = (seconds: number, zone: TrainingZone) => seconds / 3600 * referenceKph * (.55 + Number(zone[1]) * .1);
+  const kilometersAt = (seconds: number, band: string) => seconds / 3600 * paceBand(band).midpoint;
   const warmRaw = (distanceKm < 5 ? 5 : 10) / 60 * .7 * referenceKph;
   const coolRaw = (distanceKm < 5 ? 3 : 5) / 60 * .7 * referenceKph;
   const scale = Math.min(1, distanceKm * .6 / (warmRaw + coolRaw));
   let warm = Math.round(warmRaw * scale * 10) / 10;
   let cool = Math.round(coolRaw * scale * 10) / 10;
   const mainZone = majorZone(targetZone);
-  const easyZone = majorZone(recoveryZone === '—' ? 'Z1' : recoveryZone);
+  const easyBand = recoveryZone === '—' ? 'Z1' : recoveryZone;
+  const easyZone = majorZone(easyBand);
 
   if (walkRun && code !== 'PROVA') {
     const walkSpeed = referenceKph * .65;
@@ -225,38 +232,40 @@ function plannedSession(code: string, date: string, week: number, phase: Trainin
     cool = Math.max(.01, Math.min(cool, distanceKm / 3));
     add(warm, 'Z1', 'aquecimento', 'Aquecimento');
     let main = distanceKm - warm - cool;
-    function take(km: number, zone: TrainingZone, kind: TrainingStep['kind'], label: string, seconds?: number) {
+    function take(km: number, zone: TrainingZone, kind: TrainingStep['kind'], label: string, seconds?: number, band = zone as string) {
       const used = Math.min(km, main);
       if (used <= .00001) return;
-      add(used, zone, kind, label, seconds === undefined ? undefined : seconds * used / km);
+      add(used, zone, kind, label, seconds === undefined ? undefined : seconds * used / km, undefined, band);
       main -= used;
     }
     if (work !== null && recovery !== null) {
       const effort = category === 'Força' ? Math.min(8, .05 * weeklyKm) : category === 'Intervalado'
-        ? Math.min(10, .08 * weeklyKm) : Math.max(.1 * weeklyKm, kilometersAt(900, mainZone));
-      const workKm = kilometersAt(work * 60, mainZone);
-      const restKm = kilometersAt(recovery * 60, easyZone);
+        ? Math.min(10, .08 * weeklyKm) : Math.max(.1 * weeklyKm, kilometersAt(900, targetZone));
+      const workKm = kilometersAt(work * 60, targetZone);
+      const restKm = kilometersAt(recovery * 60, easyBand);
       const repeats = Math.max(1, Math.min(12, Math.floor((main + restKm) / (workKm + restKm)), Math.max(3, Math.floor(effort / workKm))));
       for (let i = 1; i <= repeats; i++) {
-        take(workKm, mainZone, 'principal', 'Repetição ' + i, work * 60);
-        if (i < repeats) take(restKm, easyZone, 'recuperacao', 'Trote entre repetições', recovery * 60);
+        take(workKm, mainZone, 'principal', 'Repetição ' + i, work * 60, targetZone);
+        if (i < repeats) take(restKm, easyZone, 'recuperacao', 'Trote entre repetições', recovery * 60, easyBand);
       }
     } else if (category === 'Tempo Run' && work !== null) {
-      take(Math.min(kilometersAt(work * 60, mainZone), Math.max(.1 * weeklyKm, kilometersAt(900, mainZone))), mainZone, 'principal', 'Ritmo sustentado');
+      take(Math.min(kilometersAt(work * 60, targetZone), Math.max(.1 * weeklyKm, kilometersAt(900, targetZone))), mainZone, 'principal', 'Ritmo sustentado', undefined, targetZone);
     } else if (category === 'Fartlek' || code === 'L04' || code === 'R05' || code === 'TEC04') {
       const fast = code === 'F03' ? [60, 120, 180, 120, 60] : code === 'L04' ? [300] : code === 'R05' || code === 'TEC04' ? [20] : [60, 120, 180];
       const recoveryTime = code === 'L04' ? 600 : 60;
       const times = code === 'R05' || code === 'TEC04' ? [4, 5, 6, 6][level] : 30;
-      const fastZone = code === 'F01' || code === 'L04' ? 'Z3' : 'Z4';
+      const fastBand = code === 'F01' || code === 'L04' ? 'Z3' : code === 'F04' ? 'Z3-Z4' : 'Z4';
+      const slowBand = code === 'F01' ? 'Z2' : code === 'L04' || code === 'R05' || code === 'TEC04' ? 'Z1' : 'Z1-Z2';
+      const pyramid = ['Z3', 'Z4', 'Z5', 'Z4', 'Z3'];
       for (let i = 0; i < times; i++) {
         const time = fast[i % fast.length];
-        const zone = code === 'F03' && i % 5 === 2 ? 'Z5' : fastZone;
-        const rest = kilometersAt(recoveryTime, easyZone);
-        const effort = kilometersAt(time, zone);
+        const band = code === 'F03' ? pyramid[i % pyramid.length] : fastBand;
+        const rest = kilometersAt(recoveryTime, slowBand);
+        const effort = kilometersAt(time, band);
         if (main < effort + rest) break;
-        if (code === 'L04') take(rest, 'Z1', 'recuperacao', 'Trecho leve', recoveryTime);
-        take(effort, zone, 'principal', 'Trecho rápido ' + (i + 1), time);
-        if (code !== 'L04') take(rest, easyZone, 'recuperacao', 'Trecho leve', recoveryTime);
+        if (code === 'L04') take(rest, 'Z1', 'recuperacao', 'Trecho leve', recoveryTime, slowBand);
+        take(effort, majorZone(band), 'principal', 'Trecho rápido ' + (i + 1), time, band);
+        if (code !== 'L04') take(rest, majorZone(slowBand), 'recuperacao', 'Trecho leve', recoveryTime, slowBand);
       }
     } else if (technique[code]) {
       const technicalSeconds = work === null ? 45 : work * 60;
@@ -272,7 +281,7 @@ function plannedSession(code: string, date: string, week: number, phase: Trainin
       take(third, 'Z2', 'principal', 'Segundo bloco');
       take(main, last, 'principal', 'Terceiro bloco');
     }
-    take(main, 'Z2', 'principal', type === 5 ? 'Rodagem contínua' : 'Corrida confortável');
+    take(main, 'Z2', 'principal', type === 5 ? 'Rodagem contínua' : 'Corrida confortável', undefined, code === 'R06' ? 'Z2 alta' : 'Z2');
     add(cool, 'Z1', 'desaquecimento', 'Volta à calma');
   }
   // Fecha a distância prescrita depois de converter cada bloco em metros inteiros.

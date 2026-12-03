@@ -134,3 +134,30 @@ test('A distância travada redistribui os quilômetros livres como a primeira se
   assert.throws(() => generateCalculusPlan({ ...config, distanceOverrides: { '2027-01-05': 10 } }));
   assert.ok(generateCalculusPlan({ ...config, distanceOverrides: { '2027-01-04': 30 } }).warnings.length);
 });
+
+test('Os intervalos do Calculus preservam as duas pontas das faixas mistas', () => {
+  const config = { vdot: 48, sex: 'masculino', goal: 'Condicionamento', startDate: '2027-01-04',
+    weeks: 8, days: ['seg', 'qua', 'sab'], floorKph: 6 } as const;
+  const intervals = generateCalculusSession(config, 'I03', 10).structure;
+  const referencePace = intervals.thresholdReference!.value;
+  const repeats = intervals.steps.filter(step => step.label.startsWith('Repetição'));
+  assert.ok(repeats.length >= 2);
+  for (const step of repeats) {
+    assert.equal(step.durationSeconds, 120);
+    near(step.target.low, referencePace / 1.03);
+    near(step.target.high, referencePace / .9);
+  }
+  const recovery = generateCalculusSession(config, 'IE01', 10).structure.steps.find(step => step.kind === 'recuperacao')!;
+  near(recovery.target.low, referencePace / .8);
+  near(recovery.target.high, referencePace / .6);
+});
+
+test('O fartlek em pirâmide sobe de Z3 a Z5 e retorna a Z3', () => {
+  const config = { vdot: 48, sex: 'masculino', goal: 'Condicionamento', startDate: '2027-01-04',
+    weeks: 8, days: ['seg', 'qua', 'sab'], floorKph: 6 } as const;
+  const workout = generateCalculusSession(config, 'F03', 10);
+  const fast = workout.structure.steps.filter(step => step.label.startsWith('Trecho rápido')).slice(0, 5);
+  assert.deepEqual(fast.map(step => [step.zone, step.durationSeconds]),
+    [['Z3', 60], ['Z4', 120], ['Z5', 180], ['Z4', 120], ['Z3', 60]]);
+  assert.equal(workout.structure.steps.find(step => step.kind === 'recuperacao')?.durationSeconds, 60);
+});
