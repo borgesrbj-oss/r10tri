@@ -1,0 +1,161 @@
+[
+  {
+    "id": "condicionamento",
+    "intervals": [
+      {
+        "week": 6,
+        "day": 2,
+        "code": "I01",
+        "reps": 12,
+        "fastMeters": 199,
+        "restMeters": 273,
+        "warmMeters": 1500,
+        "coolMeters": 700
+      },
+      {
+        "week": 7,
+        "day": 2,
+        "code": "I01",
+        "reps": 12,
+        "fastMeters": 199,
+        "restMeters": 273,
+        "warmMeters": 1500,
+        "coolMeters": 700
+      }
+    ]
+  },
+  {
+    "id": "meia",
+    "intervals": [
+      {
+        "week": 9,
+        "day": 2,
+        "code": "RP21",
+        "reps": 3,
+        "fastMeters": 2049,
+        "restMeters": 341,
+        "warmMeters": 1600,
+        "coolMeters": 800
+      },
+      {
+        "week": 10,
+        "day": 2,
+        "code": "T04",
+        "reps": 3,
+        "fastMeters": 2049,
+        "restMeters": 854,
+        "warmMeters": 1600,
+        "coolMeters": 800
+      },
+      {
+        "week": 11,
+        "day": 2,
+        "code": "RP21",
+        "reps": 3,
+        "fastMeters": 2049,
+        "restMeters": 341,
+        "warmMeters": 1600,
+        "coolMeters": 800
+      },
+      {
+        "week": 12,
+        "day": 2,
+        "code": "RP21",
+        "reps": 3,
+        "fastMeters": 2049,
+        "restMeters": 341,
+        "warmMeters": 1600,
+        "coolMeters": 800
+      }
+    ]
+  },
+  {
+    "id": "maratona",
+    "intervals": [
+      {
+        "week": 9,
+        "day": 3,
+        "code": "RP42",
+        "reps": 2,
+        "fastMeters": 3864,
+        "restMeters": 682,
+        "warmMeters": 2100,
+        "coolMeters": 1100
+      },
+      {
+        "week": 10,
+        "day": 3,
+        "code": "T04",
+        "reps": 3,
+        "fastMeters": 2728,
+        "restMeters": 1137,
+        "warmMeters": 2100,
+        "coolMeters": 1100
+      },
+      {
+        "week": 11,
+        "day": 0,
+        "code": "I09",
+        "reps": 7,
+        "fastMeters": 1091,
+        "restMeters": 636,
+        "warmMeters": 2100,
+        "coolMeters": 1100
+      },
+      {
+        "week": 11,
+        "day": 3,
+        "code": "T05",
+        "reps": 4,
+        "fastMeters": 2182,
+        "restMeters": 909,
+        "warmMeters": 2100,
+        "coolMeters": 1100
+      },
+      {
+        "week": 13,
+        "day": 3,
+        "code": "RP42",
+        "reps": 2,
+        "fastMeters": 3864,
+        "restMeters": 682,
+        "warmMeters": 2100,
+        "coolMeters": 1100
+      },
+      {
+        "week": 14,
+        "day": 3,
+        "code": "RP42",
+        "reps": 2,
+        "fastMeters": 3864,
+        "restMeters": 682,
+        "warmMeters": 2100,
+        "coolMeters": 1100
+      },
+      {
+        "week": 15,
+        "day": 3,
+        "code": "RP42",
+        "reps": 1,
+        "fastMeters": 3864,
+        "restMeters": 682,
+        "warmMeters": 2100,
+        "coolMeters": 1100
+      },
+      {
+        "week": 16,
+        "day": 3,
+        "code": "RP42",
+        "reps": 1,
+        "fastMeters": 3864,
+        "restMeters": 682,
+        "warmMeters": 2100,
+        "coolMeters": 1100
+      }
+    ]
+  },
+  {
+    "id": "saude",
+    "intervals": []
+  }
+]

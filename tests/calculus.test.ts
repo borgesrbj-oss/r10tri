@@ -1,6 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import expected from './fixtures/calculus-excel.json';
+import expectedIntervals from './fixtures/calculus-excel-intervals.json';
+import { Decoder, Stream } from '@garmin/fitsdk';
+import { buildFit } from '../lib/export-builders';
 import { criticalAssessment, extrapolatedCooper, raceCalculator, raceEstimates, runAssessment, runningFloor, type ReferenceSex, type RunTest } from '../lib/calculus-math';
 import { calculusCalendar, calculusDays, generateCalculusPlan, generateCalculusSession } from '../lib/calculus-plan';
 import { workoutProtocols } from '../lib/calculus-tables';
@@ -160,4 +163,50 @@ test('O fartlek em pirâmide sobe de Z3 a Z5 e retorna a Z3', () => {
   assert.deepEqual(fast.map(step => [step.zone, step.durationSeconds]),
     [['Z3', 60], ['Z4', 120], ['Z5', 180], ['Z4', 120], ['Z3', 60]]);
   assert.equal(workout.structure.steps.find(step => step.kind === 'recuperacao')?.durationSeconds, 60);
+});
+
+test('Parâmetros de 14 sessões intervaladas correspondem ao recálculo das fórmulas do Excel', () => {
+  for (const item of expectedIntervals) {
+    if (!item.intervals.length) continue;
+    const reference = expected.plans.find(plan => plan.id === item.id)!;
+    const plan = generateCalculusPlan({
+      sex: reference.sex as ReferenceSex, goal: reference.goal, vdot: reference.vdot, weeks: reference.weeks, floorKph: 6,
+      days: reference.days.map(day => calculusDays[day - 1]), startDate: '2027-01-04',
+    });
+    for (const value of item.intervals) {
+      const workout = plan.workouts.find(w => w.weekNumber === value.week && (new Date(w.date).getUTCDay() + 6) % 7 === value.day)!;
+      assert.equal(workout.structure.method?.protocol, value.code);
+      const fast = workout.structure.steps.filter(step => step.label.startsWith('Repetição '));
+      const rest = workout.structure.steps.filter(step => step.kind === 'recuperacao');
+      assert.equal(fast.length, value.reps);
+      assert.equal(rest.length, value.reps - 1);
+      for (const step of fast) near(step.distanceMeters!, value.fastMeters, 2);
+      for (const step of rest) near(step.distanceMeters!, value.restMeters, 2);
+      near(workout.structure.steps[0].distanceMeters!, value.warmMeters, 2);
+      near(workout.structure.steps.at(-1)!.distanceMeters!, value.coolMeters, 2);
+    }
+  }
+});
+
+test('FIT do Calculus preserva as etapas, distâncias e faixas de pace do treino prescrito', () => {
+  const config = { vdot: 48, sex: 'masculino', goal: 'Condicionamento', startDate: '2027-01-04',
+    weeks: 8, days: ['seg', 'qua', 'sab'], floorKph: 6 } as const;
+  for (const protocol of ['I03', 'IE01', 'F03']) {
+    const workout = generateCalculusSession(config, protocol, 10);
+    const decoder = new Decoder(Stream.fromByteArray(buildFit(workout)));
+    assert.equal(decoder.isFIT(), true);
+    assert.equal(decoder.checkIntegrity(), true);
+    const { messages, errors } = decoder.read({ applyScaleAndOffset: false, expandSubFields: false, mergeHeartRates: false });
+    assert.deepEqual(errors, []);
+    const steps = messages.workoutStepMesgs ?? [];
+    assert.equal(steps.length, workout.structure.steps.length);
+    for (const [index, step] of steps.entries()) {
+      const source = workout.structure.steps[index];
+      assert.equal(step.targetType, 'speed');
+      assert.equal(step.durationType, 'distance');
+      assert.equal(step.durationValue, source.distanceMeters! * 100);
+      assert.equal(step.customTargetValueLow, Math.round(1e6 / source.target.high));
+      assert.equal(step.customTargetValueHigh, Math.round(1e6 / source.target.low));
+    }
+  }
 });
