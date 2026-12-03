@@ -150,7 +150,7 @@
   "version": "1.0.0",
   "packageManager": "npm@11.9.0",
   "overrides": {
-    "minimatch@>=7.0.0 <11.0.1": "11.0.1",
+    "minimatch@>=7.0.0 <11.0.8": "11.0.8",
     "motion-dom": "12.23.12",
     "motion-utils": "12.23.6"
   }
