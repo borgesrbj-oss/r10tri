@@ -40,6 +40,7 @@ model User {
   adminActions AdminAudit[] @relation("AdminActor")
   accountChanges AdminAudit[] @relation("AdminTarget")
   assessmentsEdited AthleteProfile[] @relation("AssessmentEditor")
+  calculusAssessments CalculusAssessment[]
 }
 
 model AdminAudit {
@@ -143,6 +144,7 @@ model AthleteProfile {
   restingHeartRate  Int?
   thresholdHeartRate Int?
   runThresholdPace  String?
+  calculusOfficialZones Json?
   swimCssPace       String?
   recentRaceDistanceKm Float?
   recentRaceTimeSeconds Int?
@@ -330,6 +332,7 @@ model CoachAthlete {
   status String @default("pending")
   revision Int @default(0)
   mayGeneratePlan Boolean @default(false)
+  calculusPermissions Json?
   invitationExpiresAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -379,4 +382,18 @@ model CoachAudit {
   createdAt DateTime @default(now())
   link CoachAthlete @relation(fields: [linkId], references: [id], onDelete: Cascade)
   @@index([linkId, createdAt])
+}
+
+model CalculusAssessment {
+  id String @id @default(cuid())
+  athleteId String
+  authorId String
+  kind String
+  version String
+  testedOn DateTime @db.Date
+  inputs Json
+  results Json
+  createdAt DateTime @default(now())
+  athlete User @relation(fields: [athleteId], references: [id], onDelete: Cascade)
+  @@index([athleteId, testedOn])
 }

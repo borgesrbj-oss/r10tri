@@ -183,7 +183,7 @@ export function buildWorkoutStructure(profile: TrainingProfile | null, modality:
   }
   const distribution = distributionForSteps(steps, modality);
   const swimTechnique = modality === 'natacao' && steps.some(step => step.label.includes('respiração e alinhamento')) ? 'crawlAlignment' as const : undefined;
-  return { version: 1, ...(swimTechnique ? { swimTechnique } : {}), ...(modality==='corrida'&&profile?.runStructure==='distancia'&&runThreshold(profile)?{prescriptionMode:'distancia' as const}:{}), modality, phase, durationSeconds: distribution.totalSeconds, steps, distribution, warnings, requiresCoachReview: false };
+  return { version: 1, method: { source: 'app-estruturado' }, ...(swimTechnique ? { swimTechnique } : {}), ...(modality==='corrida'&&profile?.runStructure==='distancia'&&runThreshold(profile)?{prescriptionMode:'distancia' as const}:{}), modality, phase, durationSeconds: distribution.totalSeconds, steps, distribution, warnings, requiresCoachReview: false };
 }
 
 export function durationLabel(seconds: number): string {
@@ -238,8 +238,14 @@ export function readWorkoutStructure(input: unknown): WorkoutStructure | null {
   const modality = record.modality as TrainingModality;
   const distribution = distributionForSteps(steps, modality);
   if (distribution.totalSeconds !== record.durationSeconds) return null;
+  const submittedMethod = record.method as WorkoutStructure['method'];
+  const method = submittedMethod && ['calculus','app-estruturado','coach-manual'].includes(submittedMethod.source) ? {
+    source: submittedMethod.source,
+    ...(typeof submittedMethod.version === 'string' ? { version: submittedMethod.version.slice(0, 100) } : {}),
+    ...(typeof submittedMethod.protocol === 'string' ? { protocol: submittedMethod.protocol.slice(0, 100) } : {}),
+  } : undefined;
   const swimTechnique = modality === 'natacao' && record.swimTechnique === 'crawlAlignment' ? 'crawlAlignment' as const : undefined;
-  return { version: 1, ...(swimTechnique ? { swimTechnique } : {}), ...(transition ? { transition } : {}), ...(record.thresholdReference?{thresholdReference:record.thresholdReference as WorkoutStructure['thresholdReference']}:{}),...(record.prescriptionMode==='distancia'?{prescriptionMode:'distancia' as const}:{}),...(record.origin==='coach'?{origin:'coach' as const}:{}), modality, phase: record.phase as TrainingPhase, durationSeconds: Number(record.durationSeconds), steps, distribution, warnings: Array.isArray(record.warnings) ? record.warnings.filter((warning): warning is string => typeof warning === 'string').slice(0, 50) : [], requiresCoachReview: record.requiresCoachReview === true };
+  return { version: 1, ...(method ? { method } : {}), ...(swimTechnique ? { swimTechnique } : {}), ...(transition ? { transition } : {}), ...(record.thresholdReference?{thresholdReference:record.thresholdReference as WorkoutStructure['thresholdReference']}:{}),...(record.prescriptionMode==='distancia'?{prescriptionMode:'distancia' as const}:{}),...(record.origin==='coach'?{origin:'coach' as const}:{}), modality, phase: record.phase as TrainingPhase, durationSeconds: Number(record.durationSeconds), steps, distribution, warnings: Array.isArray(record.warnings) ? record.warnings.filter((warning): warning is string => typeof warning === 'string').slice(0, 50) : [], requiresCoachReview: record.requiresCoachReview === true };
 }
 
 function safetyPolicy(profile: TrainingProfile | null, start: Date, separateLogistics = false) {

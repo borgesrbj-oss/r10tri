@@ -69,6 +69,7 @@ jobs:
           test "$pronto" = 1
           npm run test:integracao
           npm run test:coach
+          node scripts/calculus-smoke.mjs
           npm run test:auth
       - name: Testar recuperação por e-mail com SMTP local TLS
         shell: bash

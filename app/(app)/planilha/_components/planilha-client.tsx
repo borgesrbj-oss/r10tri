@@ -310,7 +310,7 @@ export function PlanilhaClient({ plan, workouts, hasIntervalsKey = false, metric
                     </Button>
                   </div>
 
-                  <p className="text-[11px] font-semibold text-foreground/80 mb-1">Garmin · .TCX <span className="font-normal text-muted-foreground">(para o TrainingPeaks)</span></p>
+                  <p className="text-[11px] font-semibold text-foreground/80 mb-1">TCX · <span className="font-normal text-muted-foreground">Training Center XML</span></p>
                   <div className="flex gap-2 flex-wrap mb-3">
                     <Button variant="secondary" size="sm" onClick={() => downloadFullPlan('garmin', { format: 'tcx' })} className="bg-accent text-accent-foreground">
                       <Download className="mr-1.5 h-4 w-4" /> .TCX · blocos e alvos
@@ -324,7 +324,7 @@ export function PlanilhaClient({ plan, workouts, hasIntervalsKey = false, metric
                     </Button>
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-2">Cada download mantém os blocos e alvos disponíveis. Corridas geradas por km mantêm distâncias no FIT e no TCX. Pausas passivas continuam por tempo. Planos antigos com distância auxiliar usam o modo de exportação compatível. No ZIP Garmin, força sai em TXT e natação em FIT/TCX. No ZIP ZWO, natação e força saem em TXT. Alvos que o formato não suporta ficam nas notas. Se um treino exceder o limite de etapas do TCX, escolha FIT ou TXT.</p>
-                  <p className="text-[11px] text-amber-500 mt-2"><strong>Atenção (Garmin):</strong> o site do Garmin Connect não importa treinos por arquivo — o menu Exercícios só permite criar à mão e a página "Importar Dados" é só para atividades concluídas. Use: <strong>(1)</strong> cabo USB — copie os <strong>.FIT</strong> para a pasta <strong>GARMIN/NewFiles</strong> do relógio (recomendado); ou <strong>(2) TrainingPeaks</strong> — importe o <strong>.TCX</strong> e sincronize com o Garmin; ou <strong>(3)</strong> recrie à mão em Treinam. e Planej. &gt; Exercícios. Passo a passo completo no arquivo COMO_IMPORTAR.txt dentro do ZIP.</p>
+                  <p className="text-[11px] text-amber-500 mt-2"><strong>Atenção (Garmin):</strong> o site do Garmin Connect não importa treinos por arquivo — o menu Exercícios só permite criar à mão e a página "Importar Dados" é só para atividades concluídas. Use: <strong>(1)</strong> cabo USB — copie os <strong>.FIT</strong> para a pasta <strong>GARMIN/NewFiles</strong> do relógio (recomendado); ou <strong>(2)</strong> recrie à mão em Treinam. e Planej. &gt; Exercícios. Passo a passo completo no arquivo COMO_IMPORTAR.txt dentro do ZIP.</p>
                 </div>
               </CardContent>
             </Card>

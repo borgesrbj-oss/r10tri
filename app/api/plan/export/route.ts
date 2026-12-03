@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
     (req.nextUrl.searchParams.get('mode') || 'zona').toLowerCase() === 'km'
       ? 'km'
       : 'zona';
-  // Formato do Garmin: 'fit' (p/ relógio via USB) ou 'tcx' (p/ TrainingPeaks). Exporta UM só por vez.
+  // Formato do Garmin: 'fit' (p/ relógio via USB) ou 'tcx' (Training Center XML). Exporta UM só por vez.
   const format = requestedFormat === 'tcx' ? 'tcx' : 'fit';
   const from = req.nextUrl.searchParams.get('weekFrom')?.trim();
   const to = req.nextUrl.searchParams.get('weekTo')?.trim();
@@ -119,7 +119,7 @@ export async function GET(req: NextRequest) {
       const base = `${ds ? ds + '_' : ''}S${wk}_${part}${slugify(w.title)}`;
       if (platform === 'garmin') {
         // Garmin: força/descanso como texto. Demais modalidades geram UM arquivo no formato escolhido
-        // (.TCX para TrainingPeaks OU .FIT para o relógio via USB) — nunca os dois juntos.
+        // (.TCX para leitores compatíveis OU .FIT para o relógio via USB) — nunca os dois juntos.
         if (w.modality === 'forca' || w.modality === 'descanso') {
           zip.file(uniqueName(base, 'txt'), buildTxt(w));
         } else if (format === 'tcx') {
@@ -176,9 +176,9 @@ export async function GET(req: NextRequest) {
         ? [
             'Este ZIP contém arquivos .TCX (um por treino).',
             '',
-            'IMPORTANTE: o site do Garmin Connect NÃO importa treinos planejados por arquivo (o menu Exercícios só cria à mão; a página "Importar Dados" é só para atividades concluídas). O .TCX serve para o TrainingPeaks:',
-            '   - Em uma conta TrainingPeaks, importe o arquivo .TCX para o calendário.',
-            '   - Conecte o TrainingPeaks ao Garmin Connect: o treino é enviado automaticamente ao calendário e ao relógio.',
+            'TCX é um arquivo de treino estruturado em Training Center XML. Use um leitor que aceite treinos planejados nesse formato.',
+            '   - O TrainingPeaks aceita ZWO pela biblioteca de treinos, com limitações.',
+            '   - Para preservar distâncias e alvos de pace do Calculus, prefira FIT em um dispositivo compatível.',
             '',
             'Prefere colocar direto no relógio por cabo USB? Baixe a versão em .FIT no app.',
           ]
@@ -191,7 +191,7 @@ export async function GET(req: NextRequest) {
             '   - Copie os arquivos .FIT para dentro dela.',
             '   - Ejete com segurança e reinicie o aparelho: os treinos aparecem no menu Treino do próprio relógio.',
             '',
-            'Observação: o site do Garmin Connect não importa treinos por arquivo. Para usar o TrainingPeaks, baixe a versão em .TCX no app.',
+            'A importação web do Garmin Connect destinada a atividades concluídas não aceita treinos planejados.',
           ]
       : [
           'Como importar: copie os arquivos .ZWO para a pasta de Workouts (Zwift) ou importe no Workout Builder do MyWhoosh.',

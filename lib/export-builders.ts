@@ -200,8 +200,7 @@ export function buildFit(workout: any, opts?: { mode?: 'zona' | 'km'; thresholdP
 }
 
 // Gera um arquivo .TCX de TREINO (Training Center XML, formato nativo do Garmin).
-// É o formato de intercâmbio mais aceito pelo Garmin Connect / Garmin Express / TrainingPeaks
-// para treinos PLANEJADOS. Estrutura: TrainingCenterDatabase > Workouts > Workout > Step (1..n).
+// Use em aplicativos que aceitam TCX para treinos estruturados. Estrutura: TrainingCenterDatabase > Workouts > Workout > Step (1..n).
 // Determinístico, sem IA/créditos.
 const TCX_SPORT: Record<string, string> = { corrida: 'Running', ciclismo: 'Biking', natacao: 'Other', forca: 'Other' };
 

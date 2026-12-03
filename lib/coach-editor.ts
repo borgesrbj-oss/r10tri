@@ -86,6 +86,7 @@ export type DraftChange = {
 export type DraftPayload = {
   generation?:import('./training-types').StructuredPlan['summary'];
   baseRaceAt?: string;
+  calculus?: { assessmentId: string; version: string };
   baseProfileAt: string | null;
   changes: DraftChange[];
 };
